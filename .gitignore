@@ -3,6 +3,7 @@ __pycache__/
 *.tmp
 data/collector.log
 data/update.log
+data/update.lock
 data/gh_token.txt
 data/stat4_recent.json
 .DS_Store
