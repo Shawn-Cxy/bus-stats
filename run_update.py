@@ -11,6 +11,15 @@ import os
 import subprocess
 import sys
 
+# pythonw.exe 无控制台时 sys.stdout/stderr 为 None，print 会抛错；
+# 统一重定向到日志文件，保证无窗口运行稳定。
+if sys.stdout is None or sys.stderr is None:
+    _log = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                             "data", "update.log"), "a",
+                encoding="utf-8", buffering=1)
+    sys.stdout = _log
+    sys.stderr = _log
+
 ROOT = os.path.dirname(os.path.abspath(__file__))
 GIT_CANDIDATES = [
     r"C:\Program Files\Git\cmd\git.exe",
