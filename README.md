@@ -2,6 +2,20 @@
 
 自动采集 https://zykck.top/dream_bus/ 的逐轮开奖数据，每天统计分析并发布到公网网页（GitHub Pages，任何人可访问，不限局域网）。
 
+- **公网统计页**: https://shawn-cxy.github.io/bus-stats/
+- **云端仓库**: https://github.com/Shawn-Cxy/bus-stats （代码+全部数据，每次更新自动推送）
+- **本机定时任务**: `BusStatsUpdate`，每 10 分钟采集→分析→推送
+
+## 公司网络注意事项
+
+本网络的 DNS 会把 github.com 解析到拦截服务器（自签证书）。
+`netfix.py` 通过阿里公共 DoH 解析真实官方 IP，在 127.0.0.1 提供
+CONNECT 代理，`run_update.py` 推送时自动在进程内启用；TLS 端到端
+加密校验保持开启，不降级安全性。浏览器直接访问 GitHub 仍可能报
+证书错误，需要访问 GitHub 网页时请改用手机热点。
+GitHub 授权令牌保存在 `data/gh_token.txt`（已 gitignore，不上传）；
+令牌失效时运行 `python auth_server.py` 重新授权。
+
 ## 目录结构
 
 ```
