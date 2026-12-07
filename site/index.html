@@ -87,7 +87,7 @@ details summary{cursor:pointer;font-size:13px;color:var(--accent);margin:6px 0}
 
   <section>
     <h2>③ 长间隔后再现 → 短期再现比例</h2>
-    <div class="sub">统计“间隔 ≥ T 轮后再次出现，随后 10 轮内 / 11-20 轮内又出现”的历史比例。只统计已有下一次出现的事件（最后一次出现不计入）。这是历史事实统计，不是预测。</div>
+    <div class="sub">前置间隔按互不重叠的区间分组（如 30-49、50-79…，各区样本互不包含），统计该区间后再现时，下一次出现落在 1-10 / 11-20 / 21-30 轮内的比例。只统计已有下一次出现的事件（最后一次出现不计入）。这是历史事实统计，不是预测。</div>
     <div id="hints3"></div>
     <div class="grid3" id="cards3"></div>
   </section>
@@ -152,16 +152,18 @@ function render(d){
     <table><thead><tr><th>档位</th><th class="num">次数</th><th style="width:45%">分布</th></tr></thead><tbody>
     ${rows.map(b=>`<tr><td>${b.range}${hot.has(b.range)?' <span class="tag hi">高频</span>':''}</td><td class="num">${b.count}</td><td><div class="bar${hot.has(b.range)?' hot':''}"><i style="width:${Math.round(100*b.count/max)}%"></i></div></td></tr>`).join('')}
     </tbody></table></div>`;}).join('');
-  // ③
+  // ③ 区间口径
   let hints3='';
   d.high.forEach(n=>{(d.stat3[n].findings||[]).forEach(f=>{
-    hints3+=`<div class="note"><b>${n}</b>：间隔 ≥ <b>${f.threshold} 轮</b>后再现时，10 轮内再次出现 ${f.hit}/${f.n} 次（<b>${f.rate}%</b>，基线 ${f.baseline}%）。</div>`;});});
-  $('#hints3').innerHTML=hints3||'<div class="dim">当前数据下，未发现任何阈值满足“10 轮内再现比例 ≥ 50% 且达到基线 1.8 倍（样本 ≥ 8）”的规律。下表为各阈值的实际统计。</div>';
+    hints3+=`<div class="note"><b>${n}</b>：间隔 <b>${f.band} 轮</b>后再现时，10 轮内再次出现 ${f.hit}/${f.n} 次（<b>${f.rate}%</b>，基线 ${f.baseline}%）。</div>`;});});
+  d.high.forEach(n=>{(d.stat3[n].merged||[]).forEach(f=>{
+    hints3+=`<div class="note"><b>${n}</b>（合并视角）：间隔 <b>≥ ${f.band.replace('+','')} 轮</b>后再现时，10 轮内再次出现 ${f.hit}/${f.n} 次（<b>${f.rate}%</b>，基线 ${f.baseline}%）。单个区间样本不足，此结论合并了该起点及以上所有区间。</div>`;});});
+  $('#hints3').innerHTML=hints3||'<div class="dim">当前数据下，未发现任何区间满足“10 轮内再现比例 ≥ 50% 且达到基线 1.8 倍（样本 ≥ 8）”的规律。下表为各区间的实际统计。</div>';
   $('#cards3').innerHTML=d.high.map(n=>{
     const s=d.stat3[n];
-    return `<div class="card"><h3>${n} <span class="small">基线：10轮内 ${s.baseline}% / 11-20轮 ${s.baseline2}% · 最长间隔 ${s.max_gap} 轮</span></h3>
-    <table><thead><tr><th>阈值(轮)</th><th class="num">样本</th><th class="num">10轮内</th><th class="num">11-20轮</th></tr></thead><tbody>
-    ${s.rows.map(r=>`<tr><td>≥${r.threshold}</td><td class="num">${r.n}</td><td class="num">${r.n?r.hit+'次 '+r.rate+'%':'—'}</td><td class="num">${r.n?(r.hit2||0)+'次 '+(r.rate2||0)+'%':'—'}</td></tr>`).join('')||'<tr><td colspan="4" class="small">样本不足</td></tr>'}
+    return `<div class="card"><h3>${n} <span class="small">基线：1-10轮 ${s.baseline}% / 11-20轮 ${s.baseline2}% / 21-30轮 ${s.baseline3}% · 最长间隔 ${s.max_gap} 轮</span></h3>
+    <table><thead><tr><th>间隔区间(轮)</th><th class="num">样本</th><th class="num">1-10轮</th><th class="num">11-20轮</th><th class="num">21-30轮</th></tr></thead><tbody>
+    ${s.rows.map(r=>`<tr><td>${r.band}</td><td class="num">${r.n}</td><td class="num">${r.n?r.hit+'次 '+r.rate+'%':'—'}</td><td class="num">${r.n?(r.hit2||0)+'次 '+(r.rate2||0)+'%':'—'}</td><td class="num">${r.n?(r.hit3||0)+'次 '+(r.rate3||0)+'%':'—'}</td></tr>`).join('')||'<tr><td colspan="5" class="small">样本不足</td></tr>'}
     </tbody></table></div>`;}).join('');
   // ④ 固定搭配文字结论
   const k=d.stat4.conclusions;

@@ -125,42 +125,66 @@ def stat2(rounds, idx):
 
 
 def stat3(rounds, idx):
-    """长间隔(>=T)后再现，10轮内再次出现的比例。仅统计已有下一次出现的事件。"""
-    total = len(rounds)
+    """长间隔后再现：前置间隔按互不重叠区间分组，统计再现落在
+    1-10 / 11-20 / 21-30 轮内的比例。仅统计已有下一次出现的事件。"""
     out = {}
+    # 区间边界：[lo, hi]，hi=None 表示开放区间
+    bands = [(30, 49), (50, 79), (80, 99), (100, 149), (150, 199),
+             (200, 249), (250, 299), (300, 349), (350, 399), (400, None)]
     for name in HIGH:
         pos = idx.get(name, [])
         pairs = []  # (prev_gap, next_gap)
         for a, b, c in zip(pos, pos[1:], pos[2:]):
             pairs.append((b - a, c - b))
-        baseline = (sum(1 for _, ng in pairs if ng <= 10) / len(pairs)) if pairs else 0
-        baseline2 = (sum(1 for _, ng in pairs if 10 < ng <= 20) / len(pairs)) if pairs else 0
+        n_all = len(pairs)
+        baseline = (sum(1 for _, ng in pairs if ng <= 10) / n_all) if n_all else 0
+        baseline2 = (sum(1 for _, ng in pairs if 10 < ng <= 20) / n_all) if n_all else 0
+        baseline3 = (sum(1 for _, ng in pairs if 20 < ng <= 30) / n_all) if n_all else 0
         max_gap = max((pg for pg, _ in pairs), default=0)
-        thresholds = [t for t in (30, 50, 80, 100, 150, 200, 250, 300, 350, 400, 500)
-                      if t <= max_gap]
         rows = []
         findings = []
-        for t in thresholds:
-            sample = [ng for pg, ng in pairs if pg >= t]
+        for lo, hi in bands:
+            if lo > max_gap:
+                continue
+            sample = [ng for pg, ng in pairs
+                      if pg >= lo and (hi is None or pg <= hi)]
             n = len(sample)
             hit = sum(1 for ng in sample if ng <= 10)
             hit2 = sum(1 for ng in sample if 10 < ng <= 20)
-            rate = hit / n if n else 0
-            rate2 = hit2 / n if n else 0
-            row = {"threshold": t, "n": n, "hit": hit,
-                   "rate": round(rate * 100, 1),
-                   "hit2": hit2, "rate2": round(rate2 * 100, 1)}
+            hit3 = sum(1 for ng in sample if 20 < ng <= 30)
+            label = f"{lo}-{hi}" if hi is not None else f"{lo}+"
+            row = {"band": label, "lo": lo, "hi": hi, "n": n,
+                   "hit": hit, "rate": round(hit / n * 100, 1) if n else 0,
+                   "hit2": hit2, "rate2": round(hit2 / n * 100, 1) if n else 0,
+                   "hit3": hit3, "rate3": round(hit3 / n * 100, 1) if n else 0}
             rows.append(row)
-            if n >= 8 and rate >= 0.5 and baseline > 0 and rate >= 1.8 * baseline:
+            if n >= 8 and baseline > 0 and hit / n >= 0.5 and hit / n >= 1.8 * baseline:
                 findings.append({
-                    "threshold": t, "n": n, "hit": hit,
-                    "rate": round(rate * 100, 1),
+                    "band": label, "n": n, "hit": hit,
+                    "rate": row["rate"],
                     "baseline": round(baseline * 100, 1),
                 })
-        out[name] = {"rows": rows, "findings": findings,
+        # 单区间样本不足时，从每个起点向后合并（补充视角，明确标注）
+        merged = []
+        for lo, _ in bands:
+            if lo > max_gap:
+                continue
+            sample = [ng for pg, ng in pairs if pg >= lo]
+            n = len(sample)
+            if n < 8:
+                continue
+            hit = sum(1 for ng in sample if ng <= 10)
+            if baseline > 0 and hit / n >= 0.5 and hit / n >= 1.8 * baseline:
+                merged.append({
+                    "band": f"{lo}+", "n": n, "hit": hit,
+                    "rate": round(hit / n * 100, 1),
+                    "baseline": round(baseline * 100, 1),
+                })
+        out[name] = {"rows": rows, "findings": findings, "merged": merged,
                      "baseline": round(baseline * 100, 1),
                      "baseline2": round(baseline2 * 100, 1),
-                     "pairs": len(pairs), "max_gap": max_gap}
+                     "baseline3": round(baseline3 * 100, 1),
+                     "pairs": n_all, "max_gap": max_gap}
     return out
 
 
