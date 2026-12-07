@@ -78,8 +78,8 @@ details summary{cursor:pointer;font-size:13px;color:var(--accent);margin:6px 0}
   </section>
 
   <section>
-    <h2>④ 高星站前置窗口分析（结论）</h2>
-    <div class="sub">海岛 / 天空 / 银河出现前 10 轮全部为普通站时记录该窗口，分析是否存在规律。明细仅在本地保留 7 天供按周复核，网页只呈现文字结论。</div>
+    <h2>④ 高星站前置固定搭配分析</h2>
+    <div class="sub">扫描全部历史数据，寻找“某组站点连续出现后，下一轮大概率是海岛 / 天空 / 银河”的固定搭配（如 小镇-沙漠-森林 → 银河）。仅列出通过显著性检验的搭配，文字呈现；前置窗口明细在本地保留 7 天供复核。</div>
     <div id="concl4"></div>
   </section>
 
@@ -87,6 +87,13 @@ details summary{cursor:pointer;font-size:13px;color:var(--accent);margin:6px 0}
     <h2>⑤ 短间隔（20 轮内）再现共通点分析</h2>
     <div class="sub">针对海岛 / 天空 / 银河距上次出现 ≤ 20 轮就再次出现的情况，分析其前置 10 轮是否有共通规律（与长间隔再现对比、三站之间对比）。基于实际数据的文字结论。</div>
     <div id="concl5"></div>
+  </section>
+
+  <section>
+    <h2>⑥ 每天固定时刻的高星站倾向</h2>
+    <div class="sub">把每天 1440 轮按北京时间对齐，检验海岛 / 天空 / 银河是否在某些固定分钟或小时段更容易出现。分钟级检验已做多重比较校正（全天 1440 分钟 × 3 站同时检验，须排除偶然）。基于实际数据，不是预测。</div>
+    <div id="concl6"></div>
+    <details><summary>小时级分布表（各小时段三站出现次数）</summary><div class="scroll"><table id="t6"><thead><tr><th>时段</th><th class="num">轮数</th><th class="num">海岛</th><th class="num">天空</th><th class="num">银河</th></tr></thead><tbody></tbody></table></div></details>
   </section>
 
   <section>
@@ -146,11 +153,11 @@ function render(d){
     <table><thead><tr><th>阈值(轮)</th><th class="num">样本</th><th class="num">10轮内</th><th class="num">11-20轮</th></tr></thead><tbody>
     ${s.rows.map(r=>`<tr><td>≥${r.threshold}</td><td class="num">${r.n}</td><td class="num">${r.n?r.hit+'次 '+r.rate+'%':'—'}</td><td class="num">${r.n?(r.hit2||0)+'次 '+(r.rate2||0)+'%':'—'}</td></tr>`).join('')||'<tr><td colspan="4" class="small">样本不足</td></tr>'}
     </tbody></table></div>`;}).join('');
-  // ④ 纯文字结论
+  // ④ 固定搭配文字结论
   const k=d.stat4.conclusions;
-  $('#concl4').innerHTML=(k.texts||[]).map((t,i)=>{
-    const cls=t.startsWith('发现共同点')?'note':(t.startsWith('未发现')?'dim':'dim');
-    return `<div class="${i===0?(k.common.length?'note':'dim'):'dim'}">${esc(t)}</div>`;
+  $('#concl4').innerHTML=(k.texts||[]).map(t=>{
+    const cls=t.startsWith('发现搭配')?'note':'dim';
+    return `<div class="${cls}">${esc(t)}</div>`;
   }).join('')||'<div class="dim">暂无结论。</div>';
   // ⑤ 短间隔共通点文字分析
   const s5=d.stat5||{texts:[]};
@@ -158,6 +165,13 @@ function render(d){
     const good=t.includes('共通点：')&&!t.includes('未发现')||t.startsWith('短间隔再现的前置窗口中偏多');
     return `<div class="${good?'note':'dim'}">${esc(t)}</div>`;
   }).join('')||'<div class="dim">暂无结论。</div>';
+  // ⑥ 固定时刻分析
+  const s6=d.stat6||{texts:[],hour_rows:[]};
+  $('#concl6').innerHTML=(s6.texts||[]).map(t=>{
+    const cls=t.startsWith('发现：')?'note':'dim';
+    return `<div class="${cls}">${esc(t)}</div>`;
+  }).join('')||'<div class="dim">暂无结论。</div>';
+  $('#t6 tbody').innerHTML=(s6.hour_rows||[]).map(r=>`<tr><td>${r.hour}</td><td class="num">${r.rounds}</td><td class="num">${r['海岛']}</td><td class="num">${r['天空']}</td><td class="num">${r['银河']}</td></tr>`).join('');
   // 完整性
   $('#comp').innerHTML=c.missing_total===0
     ?`<div class="note">已采集数据无缺口，${c.days.filter(x=>x.full).length} 个完整天（1440 轮/天）。</div>`

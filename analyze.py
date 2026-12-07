@@ -215,48 +215,90 @@ def stat4(rounds, idx):
                 "base_share": round(base * 100, 1),
                 "lift": round(share / base, 2),
             })
-    lifts.sort(key=lambda x: -x["lift"])
-    common = [x for x in lifts if x["lift"] >= 1.3 and x["count"] >= 10]
+    lifts.sort(key=lambda x: -x['lift'])
+    common = [x for x in lifts if x['lift'] >= 1.3 and x['count'] >= 10]
     avg_star = round(star_sum / win_total, 2) if win_total else 0
     overall_avg_star = round(
-        sum(r["star"] for r in rounds) / total, 2) if total else 0
+        sum(r['star'] for r in rounds) / total, 2) if total else 0
 
-    # 文字结论（网页只展示文字，不展示数据表）
+    # —— 固定搭配挖掘：高星站出现前 2~4 轮的连续序列 ——
+    # 全量扫描每个长度的序列，统计序列出现后下一轮是高星站的次数与概率，
+    # 与该高星站的基础出现率对比找显著偏高的搭配。
+    seq_stats = {}   # (L, seq_tuple) -> [total, Counter(high)]
+    for L in (2, 3, 4):
+        for i in range(L, total):
+            seq = tuple(r['name'] for r in rounds[i - L:i])
+            nxt = rounds[i]['name']
+            entry = seq_stats.setdefault((L, seq), [0, Counter()])
+            entry[0] += 1
+            if nxt in HIGH_SET:
+                entry[1][nxt] += 1
+    base_rate = {n: baseline_cnt.get(n, 0) / total if total else 0
+                 for n in HIGH}
+    patterns = []
+    for (L, seq), (occ, hits) in seq_stats.items():
+        for name, hit in hits.items():
+            p = base_rate[name]
+            if p <= 0 or occ < 12 or hit < 4:
+                continue
+            rate = hit / occ
+            # 显著性：观察次数须超出二项分布均值 + 3 个标准差
+            mean = occ * p
+            std = math.sqrt(occ * p * (1 - p))
+            if rate >= 2.5 * p and hit >= mean + 3 * std:
+                patterns.append({
+                    'seq': list(seq), 'len': L, 'target': name,
+                    'occ': occ, 'hit': hit,
+                    'rate': round(rate * 100, 1),
+                    'base': round(p * 100, 2),
+                    'lift': round(rate / p, 1),
+                })
+    # 去冗余：若短序列已显著，其扩展长序列不再重复列出
+    patterns.sort(key=lambda x: (-x['lift'], -x['hit']))
+    kept = []
+    for pt in patterns:
+        redundant = False
+        for k in kept:
+            if (k['target'] == pt['target'] and k['len'] < pt['len']
+                    and pt['seq'][-k['len']:] == k['seq']):
+                redundant = True
+                break
+        if not redundant:
+            kept.append(pt)
+    kept = kept[:12]
+
+    # 文字结论
     texts = []
-    if not windows:
-        texts.append("暂无符合条件的前置窗口（高星站出现前10轮全为普通站），无法分析。")
+    texts.append(f"在全部{total}轮中扫描了高星站出现前2~4轮的连续站点搭配，"
+                 f"寻找出现该搭配后下一轮大概率是高星站的固定组合"
+                 f"（判定标准：搭配出现≥12次、命中≥4次、概率达该站平时2.5倍以上，"
+                 f"且超出随机波动3个标准差）。")
+    if kept:
+        for pt in kept:
+            seq_txt = '-'.join(pt['seq'])
+            texts.append(f"发现搭配：{seq_txt} → {pt['target']}。"
+                         f"该搭配出现{pt['occ']}次，其中{pt['hit']}次下一轮就是"
+                         f"{pt['target']}（{pt['rate']}%，平时仅{pt['base']}%，"
+                         f"约{pt['lift']}倍）。")
+        texts.append("注意：以上是历史统计中的显著搭配，样本仍有限，"
+                     "不构成对下一轮的预测保证。")
     else:
-        if common:
-            parts = [f"{x['station']}在窗口中出现频率是平时的{x['lift']}倍"
-                     for x in common]
-            texts.append("发现共同点：" + "；".join(parts)
-                         + "。即高星站出现前的10轮里，这些站偏多。")
-        else:
-            top = lifts[0] if lifts else None
-            t = "未发现显著共同点：前置窗口中各普通站的出现比例与整体基线接近"
-            if top:
-                t += f"（偏离最大的{top['station']}也仅为基线的{top['lift']}倍，未达1.3倍显著线）"
-            texts.append(t + "。目前数据不支持“某类普通站预示高星站”的规律。")
-        if avg_star and overall_avg_star:
-            diff = avg_star - overall_avg_star
-            if abs(diff) / overall_avg_star >= 0.1:
-                trend = "偏低" if diff < 0 else "偏高"
-                texts.append(f"窗口内平均星级{avg_star}，比全量平均{overall_avg_star}"
-                             f"{trend}{abs(round(diff, 2))}星：高星站到来前往往先经历一段低星站密集期。"
-                             if diff < 0 else
-                             f"窗口内平均星级{avg_star}，比全量平均{overall_avg_star}偏高。")
-            else:
-                texts.append(f"窗口内平均星级{avg_star}与全量平均{overall_avg_star}接近，星级无明显前兆。")
-        texts.append(f"以上结论基于累计{len(windows)}个窗口；明细仅在本地保留7天用于按周复核，"
-                     f"网页不展示原始记录。")
+        texts.append("未发现显著固定搭配：所有2~4轮序列之后出现海岛/天空/银河的概率，"
+                     "均未显著超出各自平时的出现率。当前数据不支持"
+                     "某组站点顺序预示高星站的规律。")
+    if avg_star and overall_avg_star and abs(avg_star - overall_avg_star) / overall_avg_star >= 0.1:
+        texts.append(f"补充（前置10轮全普通站的{len(windows)}个窗口）：窗口内平均星级"
+                     f"{avg_star}，低于全量平均{overall_avg_star}，"
+                     "高星站到来前往往先经历一段低星站密集期。")
+    texts.append("前置窗口明细仅在本地保留7天用于按周复核，网页不展示原始记录。")
     conclusions = {
-        "total_windows": len(windows),
-        "avg_star": avg_star,
-        "overall_avg_star": overall_avg_star,
-        "lifts": lifts,
-        "common": common,
-        "weeks": [{"week": k, "count": v} for k, v in sorted(week_cnt.items())],
-        "texts": texts,
+        'total_windows': len(windows),
+        'avg_star': avg_star,
+        'overall_avg_star': overall_avg_star,
+        'patterns': kept,
+        'common': common,
+        'weeks': [{'week': k, 'count': v} for k, v in sorted(week_cnt.items())],
+        'texts': texts,
     }
     # 明细仅写本地文件（7天滚动，随每次运行重建），不进网页数据
     os.makedirs(os.path.join(ROOT, "data"), exist_ok=True)
@@ -436,6 +478,141 @@ def stat5(rounds, idx):
             "cluster": cluster}
 
 
+def _binom_sf(k, n, p):
+    """P(X >= k), X~Binomial(n,p)。n 较小(≤几十)时直接精确求和。"""
+    if k <= 0:
+        return 1.0
+    if p <= 0:
+        return 0.0
+    if p >= 1:
+        return 1.0 if k <= n else 0.0
+    total = 0.0
+    log_p, log_q = math.log(p), math.log(1 - p)
+    for i in range(k, n + 1):
+        log_c = (math.lgamma(n + 1) - math.lgamma(i + 1)
+                 - math.lgamma(n - i + 1))
+        total += math.exp(log_c + i * log_p + (n - i) * log_q)
+    return min(1.0, total)
+
+
+def stat6(rounds):
+    """每天固定时刻分析：按分钟(0-1439)与小时聚合，找高星站显著偏多的时刻。
+
+    每轮 session_id 即北京时间的 YYYYMMDDHHMM。对每个高星站统计其
+    出现在各分钟/各小时的次数，用精确二项检验+多重比较校正判定显著。
+    同时给出小时分布表供网页展示。
+    """
+    total = len(rounds)
+    cnt_min = {n: Counter() for n in HIGH}
+    cnt_hour = {n: Counter() for n in HIGH}
+    minute_total = Counter()
+    hour_total = Counter()
+    days_seen = set()
+    for r in rounds:
+        sid = r["sid"]
+        hh, mm = int(sid[8:10]), int(sid[10:12])
+        minute = hh * 60 + mm
+        minute_total[minute] += 1
+        hour_total[hh] += 1
+        days_seen.add(r["date"])
+        if r["name"] in HIGH_SET:
+            cnt_min[r["name"]][minute] += 1
+            cnt_hour[r["name"]][hh] += 1
+    n_days = len(days_seen)
+
+    hour_rows = []
+    for hh in range(24):
+        row = {"hour": f"{hh:02d}:00-{hh:02d}:59",
+               "rounds": hour_total.get(hh, 0)}
+        for n in HIGH:
+            row[n] = cnt_hour[n].get(hh, 0)
+        hour_rows.append(row)
+
+    findings = []
+    for n in HIGH:
+        base = sum(cnt_hour[n].values()) / total if total else 0
+        # 分钟级：该分钟每天一轮，样本=覆盖天数。
+        # 共检验约 1440分钟×3站=4320 次比较，用精确二项尾概率 +
+        # Bonferroni 校正（p值须 < 0.05/4320 ≈ 1.16e-5）。
+        for minute, hit in cnt_min[n].items():
+            obs_n = minute_total.get(minute, 0)
+            if obs_n < 15 or hit < 4:
+                continue
+            p = base
+            rate = hit / obs_n
+            pval = _binom_sf(hit, obs_n, p)
+            if rate >= 2.5 * p and pval < 0.05 / 4320:
+                hh, mm = divmod(minute, 60)
+                findings.append({
+                    "scope": "minute", "time": f"{hh:02d}:{mm:02d}",
+                    "station": n, "n": obs_n, "hit": hit,
+                    "rate": round(rate * 100, 1),
+                    "base": round(p * 100, 2),
+                    "lift": round(rate / p, 1),
+                })
+        # 小时级：每小时60轮
+        for hh, hit in cnt_hour[n].items():
+            obs_n = hour_total.get(hh, 0)
+            if obs_n < 300 or hit < 10:
+                continue
+            p = base
+            mean = obs_n * p
+            std = math.sqrt(obs_n * p * (1 - p))
+            rate = hit / obs_n
+            if rate >= 1.8 * p and hit >= mean + 3 * std:
+                findings.append({
+                    "scope": "hour", "time": f"{hh:02d}:00-{hh:02d}:59",
+                    "station": n, "n": obs_n, "hit": hit,
+                    "rate": round(rate * 100, 1),
+                    "base": round(p * 100, 2),
+                    "lift": round(rate / p, 1),
+                })
+    findings.sort(key=lambda x: -x["lift"])
+
+    texts = []
+    texts.append(f"把每天1440轮按北京时间对齐到“分钟”和“小时”，"
+                 f"统计{total}轮（覆盖{n_days}天）中海岛/天空/银河在各时刻的出现频率，"
+                 f"与均匀随机水平对比检验是否偏多。")
+    if findings:
+        for f in findings[:10]:
+            unit = "每天该分钟" if f["scope"] == "minute" else "该小时段"
+            texts.append(f"发现：{f['time']}（{unit}）{f['station']}出现"
+                         f"{f['hit']}/{f['n']}次（{f['rate']}%，"
+                         f"平时{f['base']}%，约{f['lift']}倍）。")
+        texts.append("注意：分钟级样本=覆盖天数，天数尚少时单分钟结论波动大，"
+                     "会随数据积累自动复核。")
+    else:
+        texts.append("未发现任何固定分钟或小时段显著偏多：三个高星站在一天内"
+                     "各时刻的出现频率与随机均匀水平一致，"
+                     "当前数据不支持“每天某固定时间更容易出高星站”的规律。")
+        # 展示最接近门槛的候选，说明其未通过多重比较校正
+        cands = []
+        for n in HIGH:
+            p = sum(cnt_hour[n].values()) / total if total else 0
+            if p <= 0:
+                continue
+            for minute, hit in cnt_min[n].items():
+                obs_n = minute_total.get(minute, 0)
+                if obs_n < 15 or hit < 3:
+                    continue
+                mean = obs_n * p
+                std = math.sqrt(obs_n * p * (1 - p))
+                z = (hit - mean) / std if std > 0 else 0
+                hh, mm = divmod(minute, 60)
+                cands.append((z, f"{hh:02d}:{mm:02d}", n, hit, obs_n))
+        cands.sort(reverse=True)
+        if cands:
+            parts = [f"{t} {n} {hit}/{obs_n}天" for z, t, n, hit, obs_n in cands[:3]]
+            texts.append("最接近的候选（未达显著标准，仅供观察，可能是巧合）："
+                         + "；".join(parts)
+                         + "。由于同时检验了全天1440个分钟×3个站，"
+                         "必须用更严格的门槛排除偶然，这些候选暂不能当作规律。")
+    texts.append("小时级汇总见下表（各小时段内三站的出现次数），"
+                 "可直观核对分布是否均匀。")
+    return {"texts": texts, "findings": findings,
+            "hour_rows": hour_rows, "days": n_days}
+
+
 def completeness(rounds):
     per_date = Counter(r["date"] for r in rounds)
     days = [{"date": d, "count": c, "full": c >= 1440}
@@ -472,6 +649,7 @@ def main():
         "stat3": stat3(rounds, idx),
         "stat4": stat4(rounds, idx),
         "stat5": stat5(rounds, idx),
+        "stat6": stat6(rounds),
     }
     os.makedirs(SITE_DIR, exist_ok=True)
     path = os.path.join(SITE_DIR, "data.json")
