@@ -507,6 +507,10 @@ def stat6(rounds):
     cnt_hour = {n: Counter() for n in HIGH}
     minute_total = Counter()
     hour_total = Counter()
+    wd_total = Counter()          # 星期几(0=周一)的总轮数
+    cnt_wd = {n: Counter() for n in HIGH}
+    wd_hour_total = Counter()     # (星期几,小时) 总轮数
+    cnt_wd_hour = {n: Counter() for n in HIGH}
     days_seen = set()
     for r in rounds:
         sid = r["sid"]
@@ -515,10 +519,21 @@ def stat6(rounds):
         minute_total[minute] += 1
         hour_total[hh] += 1
         days_seen.add(r["date"])
+        try:
+            wd = datetime.strptime(sid[:8], "%Y%m%d").weekday()
+        except ValueError:
+            wd = -1
+        if wd >= 0:
+            wd_total[wd] += 1
+            wd_hour_total[(wd, hh)] += 1
         if r["name"] in HIGH_SET:
             cnt_min[r["name"]][minute] += 1
             cnt_hour[r["name"]][hh] += 1
+            if wd >= 0:
+                cnt_wd[r["name"]][wd] += 1
+                cnt_wd_hour[r["name"]][(wd, hh)] += 1
     n_days = len(days_seen)
+    WD_NAMES = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 
     hour_rows = []
     for hh in range(24):
@@ -529,88 +544,193 @@ def stat6(rounds):
         hour_rows.append(row)
 
     findings = []
+    near = []   # 未通过校正的候选（z值排序，仅供观察）
+
+    def add_finding(scope, label, n, obs_n, hit, p, pval, min_mult):
+        rate = hit / obs_n
+        if rate >= min_mult * p and pval < 0.05 / 4320:
+            findings.append({
+                "scope": scope, "time": label, "station": n,
+                "n": obs_n, "hit": hit,
+                "rate": round(rate * 100, 1),
+                "base": round(p * 100, 2),
+                "lift": round(rate / p, 1),
+            })
+
     for n in HIGH:
         base = sum(cnt_hour[n].values()) / total if total else 0
-        # 分钟级：该分钟每天一轮，样本=覆盖天数。
-        # 共检验约 1440分钟×3站=4320 次比较，用精确二项尾概率 +
-        # Bonferroni 校正（p值须 < 0.05/4320 ≈ 1.16e-5）。
+        if base <= 0:
+            continue
+        # —— 分钟级：该分钟每天一轮，样本=覆盖天数 ——
+        # 共检验约 1440分钟×3站=4320 次比较，精确二项尾概率 +
+        # Bonferroni 校正（p值须 < 0.05/4320）。
         for minute, hit in cnt_min[n].items():
             obs_n = minute_total.get(minute, 0)
             if obs_n < 15 or hit < 4:
                 continue
-            p = base
+            pval = _binom_sf(hit, obs_n, base)
+            hh, mm = divmod(minute, 60)
+            add_finding("minute", f"{hh:02d}:{mm:02d}", n,
+                        obs_n, hit, base, pval, 2.5)
+            mean = obs_n * base
+            std = math.sqrt(obs_n * base * (1 - base))
+            z = (hit - mean) / std if std > 0 else 0
+            if hit >= 3:
+                near.append((z, f"{hh:02d}:{mm:02d} {n} {hit}/{obs_n}天"))
+        # —— 10分钟窗口级：以每个分钟为起点的10分钟段 ——
+        # 样本≈10×天数，检验力更高；相邻窗口重叠，候选按簇去重。
+        win_hits = []
+        for start in range(1440):
+            obs_n = hit = 0
+            for off in range(10):
+                m = (start + off) % 1440
+                obs_n += minute_total.get(m, 0)
+                hit += cnt_min[n].get(m, 0)
+            if obs_n < 100 or hit < 8:
+                continue
             rate = hit / obs_n
-            pval = _binom_sf(hit, obs_n, p)
-            if rate >= 2.5 * p and pval < 0.05 / 4320:
-                hh, mm = divmod(minute, 60)
-                findings.append({
-                    "scope": "minute", "time": f"{hh:02d}:{mm:02d}",
-                    "station": n, "n": obs_n, "hit": hit,
-                    "rate": round(rate * 100, 1),
-                    "base": round(p * 100, 2),
-                    "lift": round(rate / p, 1),
-                })
-        # 小时级：每小时60轮
+            if rate < 2.0 * base:
+                continue
+            pval = _binom_sf(hit, obs_n, base)
+            h1, m1 = divmod(start, 60)
+            h2, m2 = divmod((start + 9) % 1440, 60)
+            label = f"{h1:02d}:{m1:02d}-{h2:02d}:{m2:02d}"
+            win_hits.append((pval, start, label, obs_n, hit))
+        win_hits.sort()
+        used = []
+        for pval, start, label, obs_n, hit in win_hits:
+            # 与已选窗口起点相距<10分钟视为同一簇，跳过
+            if any(min(abs(start - u), 1440 - abs(start - u)) < 10
+                   for u in used):
+                continue
+            if pval < 0.05 / 4320:
+                add_finding("win10", label, n, obs_n, hit, base, pval, 2.0)
+                used.append(start)
+            elif len(used) < 3:
+                rate = hit / obs_n
+                near.append((math.log(1 / max(pval, 1e-300)),
+                             f"{label} {n} {hit}/{obs_n}轮"
+                             f"（{round(rate*100,1)}%，平时{round(base*100,2)}%）"))
+                used.append(start)
+        # —— 小时级 ——
         for hh, hit in cnt_hour[n].items():
             obs_n = hour_total.get(hh, 0)
             if obs_n < 300 or hit < 10:
                 continue
-            p = base
-            mean = obs_n * p
-            std = math.sqrt(obs_n * p * (1 - p))
             rate = hit / obs_n
-            if rate >= 1.8 * p and hit >= mean + 3 * std:
-                findings.append({
-                    "scope": "hour", "time": f"{hh:02d}:00-{hh:02d}:59",
-                    "station": n, "n": obs_n, "hit": hit,
-                    "rate": round(rate * 100, 1),
-                    "base": round(p * 100, 2),
-                    "lift": round(rate / p, 1),
-                })
+            pval = _binom_sf(hit, obs_n, base)
+            add_finding("hour", f"{hh:02d}:00-{hh:02d}:59", n,
+                        obs_n, hit, base, pval, 1.8)
+        # —— 星期几级（整天） ——
+        for wd, hit in cnt_wd[n].items():
+            obs_n = wd_total.get(wd, 0)
+            if obs_n < 2000 or hit < 10:
+                continue
+            pval = _binom_sf(hit, obs_n, base)
+            add_finding("weekday", WD_NAMES[wd], n,
+                        obs_n, hit, base, pval, 1.5)
+        # —— 星期几×小时段 ——
+        # 168个时段×3站=504次比较，同样用 0.05/4320 保守阈值
+        for (wd, hh), hit in cnt_wd_hour[n].items():
+            obs_n = wd_hour_total.get((wd, hh), 0)
+            if obs_n < 120 or hit < 6:
+                continue
+            rate = hit / obs_n
+            if rate < 2.0 * base:
+                continue
+            pval = _binom_sf(hit, obs_n, base)
+            label = f"{WD_NAMES[wd]} {hh:02d}:00-{hh:02d}:59"
+            add_finding("wd_hour", label, n, obs_n, hit, base, pval, 2.0)
+            if pval >= 0.05 / 4320 and hit >= 6:
+                near.append((math.log(1 / max(pval, 1e-300)),
+                             f"{label} {n} {hit}/{obs_n}轮"
+                             f"（{round(rate*100,1)}%，平时{round(base*100,2)}%）"))
     findings.sort(key=lambda x: -x["lift"])
+    # 候选去重排序
+    near.sort(reverse=True)
+    seen_labels = set()
+    near_top = []
+    for z, label in near:
+        if label not in seen_labels:
+            seen_labels.add(label)
+            near_top.append(label)
+        if len(near_top) >= 5:
+            break
+
+    # 星期分布表
+    wd_rows = []
+    for wd in range(7):
+        row = {"weekday": WD_NAMES[wd], "rounds": wd_total.get(wd, 0)}
+        for n in HIGH:
+            row[n] = cnt_wd[n].get(wd, 0)
+        wd_rows.append(row)
 
     texts = []
-    texts.append(f"把每天1440轮按北京时间对齐到“分钟”和“小时”，"
-                 f"统计{total}轮（覆盖{n_days}天）中海岛/天空/银河在各时刻的出现频率，"
-                 f"与均匀随机水平对比检验是否偏多。")
+    texts.append(f"把每天1440轮按北京时间对齐，从五个维度检验海岛/天空/银河"
+                 f"是否在固定时间偏多：精确分钟、以该时刻为起点的10分钟窗口、"
+                 f"小时段、星期几（整天）、星期几×小时段。"
+                 f"共{total}轮（覆盖{n_days}天），全部用精确二项检验+多重比较校正"
+                 f"排除偶然。")
     if findings:
-        for f in findings[:10]:
-            unit = "每天该分钟" if f["scope"] == "minute" else "该小时段"
+        for f in findings[:12]:
+            unit = {"minute": "每天该分钟", "win10": "每天该10分钟段",
+                    "hour": "该小时段", "weekday": "该星期几全天",
+                    "wd_hour": "每周该时段"}[f["scope"]]
             texts.append(f"发现：{f['time']}（{unit}）{f['station']}出现"
                          f"{f['hit']}/{f['n']}次（{f['rate']}%，"
                          f"平时{f['base']}%，约{f['lift']}倍）。")
-        texts.append("注意：分钟级样本=覆盖天数，天数尚少时单分钟结论波动大，"
-                     "会随数据积累自动复核。")
+        texts.append("注意：样本仍有限，结论会随数据积累每天自动复核。")
     else:
-        texts.append("未发现任何固定分钟或小时段显著偏多：三个高星站在一天内"
-                     "各时刻的出现频率与随机均匀水平一致，"
-                     "当前数据不支持“每天某固定时间更容易出高星站”的规律。")
-        # 展示最接近门槛的候选，说明其未通过多重比较校正
-        cands = []
-        for n in HIGH:
-            p = sum(cnt_hour[n].values()) / total if total else 0
-            if p <= 0:
-                continue
-            for minute, hit in cnt_min[n].items():
-                obs_n = minute_total.get(minute, 0)
-                if obs_n < 15 or hit < 3:
-                    continue
-                mean = obs_n * p
-                std = math.sqrt(obs_n * p * (1 - p))
-                z = (hit - mean) / std if std > 0 else 0
-                hh, mm = divmod(minute, 60)
-                cands.append((z, f"{hh:02d}:{mm:02d}", n, hit, obs_n))
-        cands.sort(reverse=True)
-        if cands:
-            parts = [f"{t} {n} {hit}/{obs_n}天" for z, t, n, hit, obs_n in cands[:3]]
+        texts.append("五个维度均未发现通过显著性检验的固定时间：三个高星站在"
+                     "精确分钟、10分钟窗口、小时段、星期几、星期几×小时段上"
+                     "的出现频率都与随机均匀水平一致。当前数据不支持"
+                     "“固定时间（含结合星期几）更容易出高星站”的规律。")
+        if near_top:
             texts.append("最接近的候选（未达显著标准，仅供观察，可能是巧合）："
-                         + "；".join(parts)
-                         + "。由于同时检验了全天1440个分钟×3个站，"
-                         "必须用更严格的门槛排除偶然，这些候选暂不能当作规律。")
-    texts.append("小时级汇总见下表（各小时段内三站的出现次数），"
-                 "可直观核对分布是否均匀。")
+                         + "；".join(near_top)
+                         + "。由于同时检验了数千个时间组合，必须用严格门槛"
+                         "排除偶然，这些候选暂不能当作规律；若后续数据持续"
+                         "支持，会自动升级为正式发现。")
+    texts.append("星期分布与小时分布见下表，可直观核对是否均匀。")
     return {"texts": texts, "findings": findings,
-            "hour_rows": hour_rows, "days": n_days}
+            "hour_rows": hour_rows, "weekday_rows": wd_rows,
+            "days": n_days}
+
+
+def daily_high(rounds):
+    """每天海岛/天空/银河出现次数，按 ISO 周分组供柱状图筛选。"""
+    per_date = defaultdict(Counter)
+    for r in rounds:
+        if r["name"] in HIGH_SET:
+            per_date[r["date"]][r["name"]] += 1
+    weeks = defaultdict(list)
+    for date in sorted(per_date):
+        try:
+            iso = datetime.strptime(date, "%Y-%m-%d").isocalendar()
+            wk = f"{iso[0]}-W{iso[1]:02d}"
+        except ValueError:
+            continue
+        weeks[wk].append({
+            "date": date,
+            **{n: per_date[date].get(n, 0) for n in HIGH},
+        })
+    # 补上没有高星站记录但有数据的日期（理论上极少）
+    all_dates = sorted({r["date"] for r in rounds})
+    covered = {d["date"] for days in weeks.values() for d in days}
+    for date in all_dates:
+        if date in covered:
+            continue
+        try:
+            iso = datetime.strptime(date, "%Y-%m-%d").isocalendar()
+            wk = f"{iso[0]}-W{iso[1]:02d}"
+        except ValueError:
+            continue
+        weeks[wk].append({"date": date, **{n: 0 for n in HIGH}})
+    out = []
+    for wk in sorted(weeks):
+        days = sorted(weeks[wk], key=lambda x: x["date"])
+        out.append({"week": wk, "days": days})
+    return out
 
 
 def completeness(rounds):
@@ -645,10 +765,10 @@ def main():
         "stations": STATIONS, "high": HIGH,
         "completeness": completeness(rounds),
         "stat1": stat1(rounds, idx),
+        "daily_high": daily_high(rounds),
         "stat2": stat2(rounds, idx),
         "stat3": stat3(rounds, idx),
         "stat4": stat4(rounds, idx),
-        "stat5": stat5(rounds, idx),
         "stat6": stat6(rounds),
     }
     os.makedirs(SITE_DIR, exist_ok=True)

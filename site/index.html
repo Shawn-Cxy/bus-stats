@@ -44,6 +44,14 @@ select{padding:5px 8px;border:1px solid var(--line);border-radius:6px;background
 footer{color:var(--muted);font-size:12px;text-align:center;margin-top:20px}
 #loading{padding:40px;text-align:center;color:var(--muted)}
 details summary{cursor:pointer;font-size:13px;color:var(--accent);margin:6px 0}
+.chart{display:flex;align-items:flex-end;gap:10px;height:180px;padding:10px 4px 0;border-bottom:1px solid var(--line);overflow-x:auto}
+.cday{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:64px;flex:1}
+.cbars{display:flex;align-items:flex-end;gap:3px;height:140px}
+.cbar{width:14px;border-radius:3px 3px 0 0;position:relative}
+.cbar span{position:absolute;top:-16px;left:50%;transform:translateX(-50%);font-size:10px;color:var(--muted)}
+.clabel{font-size:11px;color:var(--muted);white-space:nowrap}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--muted);margin:8px 0}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px}
 </style>
 </head>
 <body>
@@ -61,6 +69,13 @@ details summary{cursor:pointer;font-size:13px;color:var(--accent);margin:6px 0}
       <span class="small" id="dateInfo"></span>
     </div>
     <table id="t1"><thead><tr><th>站点</th><th class="num">间隔样本</th><th class="num">平均(轮)</th><th class="num">最少</th><th class="num">最长</th></tr></thead><tbody></tbody></table>
+    <div class="toolbar" style="margin-top:14px">
+      <b style="font-size:13px">高星站每日出现次数</b>
+      <label>周 <select id="weekSel"></select></label>
+      <span class="small" id="weekInfo"></span>
+    </div>
+    <div class="legend"><span><i style="background:#0ea5e9"></i>海岛</span><span><i style="background:#8b5cf6"></i>天空</span><span><i style="background:#f59e0b"></i>银河</span></div>
+    <div class="chart" id="chart1"></div>
   </section>
 
   <section>
@@ -84,15 +99,10 @@ details summary{cursor:pointer;font-size:13px;color:var(--accent);margin:6px 0}
   </section>
 
   <section>
-    <h2>⑤ 短间隔（20 轮内）再现共通点分析</h2>
-    <div class="sub">针对海岛 / 天空 / 银河距上次出现 ≤ 20 轮就再次出现的情况，分析其前置 10 轮是否有共通规律（与长间隔再现对比、三站之间对比）。基于实际数据的文字结论。</div>
-    <div id="concl5"></div>
-  </section>
-
-  <section>
-    <h2>⑥ 每天固定时刻的高星站倾向</h2>
-    <div class="sub">把每天 1440 轮按北京时间对齐，检验海岛 / 天空 / 银河是否在某些固定分钟或小时段更容易出现。分钟级检验已做多重比较校正（全天 1440 分钟 × 3 站同时检验，须排除偶然）。基于实际数据，不是预测。</div>
+    <h2>⑤ 每天固定时刻的高星站倾向</h2>
+    <div class="sub">把每天 1440 轮按北京时间对齐，从精确分钟、10 分钟窗口、小时段、星期几、星期几×小时段五个维度检验海岛 / 天空 / 银河是否偏多。已做多重比较校正排除偶然。基于实际数据，不是预测。</div>
     <div id="concl6"></div>
+    <details><summary>星期分布表（各星期几三站出现次数）</summary><table id="t6w"><thead><tr><th>星期</th><th class="num">轮数</th><th class="num">海岛</th><th class="num">天空</th><th class="num">银河</th></tr></thead><tbody></tbody></table></details>
     <details><summary>小时级分布表（各小时段三站出现次数）</summary><div class="scroll"><table id="t6"><thead><tr><th>时段</th><th class="num">轮数</th><th class="num">海岛</th><th class="num">天空</th><th class="num">银河</th></tr></thead><tbody></tbody></table></div></details>
   </section>
 
@@ -159,19 +169,38 @@ function render(d){
     const cls=t.startsWith('发现搭配')?'note':'dim';
     return `<div class="${cls}">${esc(t)}</div>`;
   }).join('')||'<div class="dim">暂无结论。</div>';
-  // ⑤ 短间隔共通点文字分析
-  const s5=d.stat5||{texts:[]};
-  $('#concl5').innerHTML=(s5.texts||[]).map((t,i)=>{
-    const good=t.includes('共通点：')&&!t.includes('未发现')||t.startsWith('短间隔再现的前置窗口中偏多');
-    return `<div class="${good?'note':'dim'}">${esc(t)}</div>`;
-  }).join('')||'<div class="dim">暂无结论。</div>';
-  // ⑥ 固定时刻分析
-  const s6=d.stat6||{texts:[],hour_rows:[]};
+  // ⑤ 固定时刻分析（含星期与10分钟窗口）
+  const s6=d.stat6||{texts:[],hour_rows:[],weekday_rows:[]};
   $('#concl6').innerHTML=(s6.texts||[]).map(t=>{
     const cls=t.startsWith('发现：')?'note':'dim';
     return `<div class="${cls}">${esc(t)}</div>`;
   }).join('')||'<div class="dim">暂无结论。</div>';
+  $('#t6w tbody').innerHTML=(s6.weekday_rows||[]).map(r=>`<tr><td>${r.weekday}</td><td class="num">${r.rounds}</td><td class="num">${r['海岛']}</td><td class="num">${r['天空']}</td><td class="num">${r['银河']}</td></tr>`).join('');
   $('#t6 tbody').innerHTML=(s6.hour_rows||[]).map(r=>`<tr><td>${r.hour}</td><td class="num">${r.rounds}</td><td class="num">${r['海岛']}</td><td class="num">${r['天空']}</td><td class="num">${r['银河']}</td></tr>`).join('');
+  // ① 高星站每日次数柱状图（按周筛选）
+  const weeks=d.daily_high||[];
+  const wsel=$('#weekSel');
+  const wcolors={'海岛':'#0ea5e9','天空':'#8b5cf6','银河':'#f59e0b'};
+  if(weeks.length){
+    wsel.innerHTML=weeks.map((w,i)=>`<option value="${i}"${i===weeks.length-1?' selected':''}>${w.week}（${w.days[0].date.slice(5)} ~ ${w.days[w.days.length-1].date.slice(5)}）</option>`).join('');
+    const drawWeek=idx=>{
+      const w=weeks[idx];
+      const max=Math.max(1,...w.days.flatMap(day=>d.high.map(n=>day[n]||0)));
+      $('#chart1').innerHTML=w.days.map(day=>{
+        const bars=d.high.map(n=>{
+          const v=day[n]||0;
+          const h=Math.max(2,Math.round(140*v/max));
+          return `<div class="cbar" style="height:${h}px;background:${wcolors[n]}" title="${n} ${v}次"><span>${v}</span></div>`;
+        }).join('');
+        const wd=['日','一','二','三','四','五','六'][new Date(day.date+'T00:00:00').getDay()];
+        return `<div class="cday"><div class="cbars">${bars}</div><div class="clabel">${day.date.slice(5)} 周${wd}</div></div>`;
+      }).join('');
+      const tot=n=>w.days.reduce((s,day)=>s+(day[n]||0),0);
+      $('#weekInfo').textContent=`本周合计：海岛 ${tot('海岛')} · 天空 ${tot('天空')} · 银河 ${tot('银河')}`;
+    };
+    wsel.onchange=()=>drawWeek(+wsel.value);
+    drawWeek(weeks.length-1);
+  }
   // 完整性
   $('#comp').innerHTML=c.missing_total===0
     ?`<div class="note">已采集数据无缺口，${c.days.filter(x=>x.full).length} 个完整天（1440 轮/天）。</div>`

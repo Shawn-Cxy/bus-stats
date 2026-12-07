@@ -16,12 +16,24 @@ GIT_CANDIDATES = [
     r"C:\Program Files\Git\cmd\git.exe",
     "git",
 ]
+# Windows: 隐藏所有子进程控制台窗口（git/python 均不弹窗）
+NO_WINDOW = 0x08000000 if os.name == "nt" else 0
+
+
+def _popen_kwargs():
+    if os.name == "nt":
+        si = subprocess.STARTUPINFO()
+        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        si.wShowWindow = 0  # SW_HIDE
+        return {"creationflags": NO_WINDOW, "startupinfo": si}
+    return {}
 
 
 def find_git():
     for g in GIT_CANDIDATES:
         try:
-            r = subprocess.run([g, "--version"], capture_output=True)
+            r = subprocess.run([g, "--version"], capture_output=True,
+                               **_popen_kwargs())
             if r.returncode == 0:
                 return g
         except OSError:
@@ -31,7 +43,13 @@ def find_git():
 
 def run(cmd, env=None, check=True):
     print("+", " ".join(str(c) for c in cmd[:3]), flush=True)
-    r = subprocess.run(cmd, cwd=ROOT, env=env)
+    r = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True,
+                       text=True, encoding="utf-8", errors="replace",
+                       **_popen_kwargs())
+    if r.stdout:
+        print(r.stdout.strip(), flush=True)
+    if r.stderr:
+        print(r.stderr.strip(), flush=True)
     if check and r.returncode != 0:
         sys.exit(r.returncode)
     return r.returncode
@@ -46,7 +64,8 @@ def main():
         print("Git 不可用，跳过云端推送（本地数据已更新）")
         return
     has_remote = subprocess.run([git, "remote"], cwd=ROOT,
-                                capture_output=True, text=True)
+                                capture_output=True, text=True,
+                                **_popen_kwargs())
     if not has_remote.stdout.strip():
         print("未配置远程仓库，跳过推送（本地数据已更新）")
         return
@@ -67,7 +86,8 @@ def main():
     run([git, "add", "data", "site", ".gitignore", "README.md",
          "collector.py", "analyze.py", "run_update.py", "netfix.py",
          "auth_server.py", ".github"], env=env, check=False)
-    diff = subprocess.run([git, "diff", "--cached", "--quiet"], cwd=ROOT)
+    diff = subprocess.run([git, "diff", "--cached", "--quiet"], cwd=ROOT,
+                          capture_output=True, **_popen_kwargs())
     if diff.returncode == 0:
         print("无变化，跳过提交")
         return
