@@ -143,17 +143,21 @@ def main():
             [git, "diff", "--name-only", "--diff-filter=U"],
             cwd=ROOT, capture_output=True, text=True, **_popen_kwargs())
         files = [f for f in conflicts.stdout.splitlines() if f.strip()]
-        data_files = [f for f in files
-                      if f.startswith("data/rounds/") or f == "site/data.json"]
-        other = [f for f in files if f not in data_files]
-        if other:
-            print(f"非数据文件冲突，放弃合并等待人工处理: {other}")
-            run([git, "merge", "--abort"], env=env, check=False)
+        if not files:
+            print("拉取失败（可能网络波动），无冲突，直接尝试推送")
         else:
-            for f in data_files:
-                run([git, "checkout", "--ours", f], env=env, check=False)
-                run([git, "add", f], env=env, check=False)
-            run([git, "commit", "--no-edit"], env=env, check=False)
+            data_files = [f for f in files
+                          if f.startswith("data/rounds/")
+                          or f == "site/data.json"]
+            other = [f for f in files if f not in data_files]
+            if other:
+                print(f"非数据文件冲突，放弃合并等待人工处理: {other}")
+                run([git, "merge", "--abort"], env=env, check=False)
+            else:
+                for f in data_files:
+                    run([git, "checkout", "--ours", f], env=env, check=False)
+                    run([git, "add", f], env=env, check=False)
+                run([git, "commit", "--no-edit"], env=env, check=False)
     rc = run([git, "push"], env=env, check=False)
     if rc != 0:
         print("推送失败（可能离线），下次运行时自动重试")
