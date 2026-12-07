@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>梦想巴士 · 每日统计</title>
+<style>
+:root{--bg:#f6f7f9;--panel:#fff;--line:#e3e6ea;--text:#1c2430;--muted:#6b7684;--accent:#2563eb;--hi:#b45309;--good:#15803d;}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);padding:18px 14px 60px}
+.wrap{max-width:980px;margin:0 auto}
+h1{font-size:20px;margin-bottom:2px}
+.meta{color:var(--muted);font-size:12px;margin-bottom:14px}
+.meta b{color:var(--text)}
+section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
+h2{font-size:15px;margin-bottom:4px}
+.sub{color:var(--muted);font-size:12px;margin-bottom:10px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:6px 8px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--muted);font-weight:600;font-size:12px}
+tr:last-child td{border-bottom:none}
+.num{font-variant-numeric:tabular-nums;text-align:right}
+select{padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:#fff;font-size:13px}
+.toolbar{display:flex;gap:10px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;background:#eff6ff;color:var(--accent)}
+.tag.hi{background:#fffbeb;color:var(--hi)}
+.tag.good{background:#f0fdf4;color:var(--good)}
+.hint{background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 12px;font-size:13px;margin:8px 0;color:#78350f}
+.note{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:8px 12px;font-size:13px;margin:8px 0;color:#14532d}
+.dim{background:#f8fafc;border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:13px;margin:8px 0;color:var(--muted)}
+.bar{height:8px;background:#dbeafe;border-radius:4px;overflow:hidden;min-width:60px}
+.bar i{display:block;height:100%;background:var(--accent)}
+.bar.hot i{background:var(--hi)}
+.highrow{font-weight:600;color:var(--hi)}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.card{border:1px solid var(--line);border-radius:8px;padding:12px}
+.card h3{font-size:14px;margin-bottom:6px}
+.small{font-size:12px;color:var(--muted)}
+.rec{border-bottom:1px dashed var(--line);padding:6px 0;font-size:12px}
+.rec:last-child{border-bottom:none}
+.chips{display:flex;gap:4px;flex-wrap:wrap;margin-top:3px}
+.chip{background:#f1f5f9;border-radius:4px;padding:0 6px;font-size:12px}
+.scroll{max-height:420px;overflow:auto}
+footer{color:var(--muted);font-size:12px;text-align:center;margin-top:20px}
+#loading{padding:40px;text-align:center;color:var(--muted)}
+details summary{cursor:pointer;font-size:13px;color:var(--accent);margin:6px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>梦想巴士 · 每日统计</h1>
+  <div class="meta" id="meta">加载中…</div>
+  <div id="loading">正在加载数据…</div>
+  <div id="app" hidden>
+
+  <section>
+    <h2>① 到达间隔统计</h2>
+    <div class="sub">间隔 = 相邻两次到达同一站之间经过的轮数（背靠背到达记 1）。按日期筛选时，间隔归属于后一次到达所在日期。</div>
+    <div class="toolbar">
+      <label>日期 <select id="dateSel"></select></label>
+      <span class="small" id="dateInfo"></span>
+    </div>
+    <table id="t1"><thead><tr><th>站点</th><th class="num">间隔样本</th><th class="num">平均(轮)</th><th class="num">最少</th><th class="num">最长</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section>
+    <h2>② 高星站间隔分档（每 10 轮一档）</h2>
+    <div class="sub">统计海岛 / 天空 / 银河两次出现之间的间隔落在各档的次数；“期望”是按各站实际出现率推算的随机均匀参考值，观察值 ≥ 期望 1.5 倍且样本 ≥ 6 时给出高频提示。全部基于已发生的实际数据。</div>
+    <div id="hints2"></div>
+    <div class="grid3" id="cards2"></div>
+  </section>
+
+  <section>
+    <h2>③ 长间隔后再现 → 10 轮内再现比例</h2>
+    <div class="sub">统计“间隔 ≥ T 轮后再次出现，随后 10 轮内又出现”的历史比例。只统计已有下一次出现的事件（最后一次出现不计入）。这是历史事实统计，不是预测。</div>
+    <div id="hints3"></div>
+    <div class="grid3" id="cards3"></div>
+  </section>
+
+  <section>
+    <h2>④ 高星站前置窗口分析</h2>
+    <div class="sub">海岛 / 天空 / 银河出现前 10 轮全部为普通站时，记录该 10 站窗口。占比与全量基线对比，倍数 ≥ 1.3 且次数 ≥ 10 视为显著共同点。明细仅保留最近 7 天，更早只保留汇总结论（按周汇总）。</div>
+    <div id="concl4"></div>
+    <table id="t4"><thead><tr><th>普通站</th><th class="num">窗口内次数</th><th class="num">窗口内占比</th><th class="num">全量基线占比</th><th class="num">倍数</th></tr></thead><tbody></tbody></table>
+    <details><summary id="weekSum">按周汇总</summary><div id="weeks4"></div></details>
+    <details open><summary id="recSum">最近 7 天窗口明细</summary><div class="scroll" id="recs4"></div></details>
+  </section>
+
+  <section>
+    <h2>数据完整性</h2>
+    <div class="sub">每天应有 1440 轮。缺口 = 相邻记录时间差超过 1 分钟。</div>
+    <div id="comp"></div>
+    <details><summary>逐日轮数</summary><div class="scroll"><table id="tc"><thead><tr><th>日期</th><th class="num">轮数</th><th>状态</th></tr></thead><tbody></tbody></table></div></details>
+  </section>
+
+  </div>
+  <footer>数据来源 zykck.top/dream_bus · 每天自动更新 · 统计仅描述历史，不构成预测</footer>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+fetch('data.json?t='+Date.now()).then(r=>r.json()).then(render).catch(e=>{$('#loading').textContent='数据加载失败: '+e;});
+function render(d){
+  $('#loading').hidden=true;$('#app').hidden=false;
+  const c=d.completeness;
+  $('#meta').innerHTML=`数据范围 <b>${esc(d.range.from)}</b> ~ <b>${esc(d.range.to)}</b> · 共 <b>${c.total}</b> 轮 · 缺失 <b>${c.missing_total}</b> 轮 · 更新于 ${esc(d.generated_at)}`;
+  // ①
+  const dates=Object.keys(d.stat1).filter(k=>k!=='全部').sort().reverse();
+  const sel=$('#dateSel');
+  sel.innerHTML='<option value="全部">全部日期</option>'+dates.map(x=>`<option>${x}</option>`).join('');
+  const fill1=k=>{
+    const g=d.stat1[k]||{};
+    $('#t1 tbody').innerHTML=d.stations.map(n=>{
+      const s=g[n];const hi=d.high.includes(n)?' class="highrow"':'';
+      return s?`<tr${hi}><td>${n}</td><td class="num">${s.n}</td><td class="num">${s.avg}</td><td class="num">${s.min}</td><td class="num">${s.max}</td></tr>`
+              :`<tr${hi}><td>${n}</td><td class="num">0</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>`;
+    }).join('');
+    const day=c.days.find(x=>x.date===k);
+    $('#dateInfo').textContent=day?`当天已采集 ${day.count}/1440 轮`:`${c.total} 轮`;
+  };
+  sel.onchange=()=>fill1(sel.value);fill1('全部');
+  // ②
+  let hints='';
+  d.high.forEach(n=>{(d.stat2[n].hints||[]).forEach(h=>{
+    hints+=`<div class="hint">提示：<b>${n}</b> 在间隔 <b>${esc(h.range)}</b> 档出现 ${h.count} 次，约为随机期望 ${h.expected} 次的 <b>${h.ratio} 倍</b>，该档位偏高频（样本 ${d.stat2[n].n} 个间隔）。</div>`;});});
+  $('#hints2').innerHTML=hints||'<div class="dim">当前数据下未发现显著高频档位（观察值未达期望的 1.5 倍）。</div>';
+  $('#cards2').innerHTML=d.high.map(n=>{
+    const s=d.stat2[n];const rows=(s.buckets||[]).filter(b=>b.count>0||b.expected>=1);
+    const max=Math.max(1,...rows.map(b=>Math.max(b.count,b.expected)));
+    const hot=new Set((s.hints||[]).map(h=>h.range.replace('轮','')));
+    return `<div class="card"><h3>${n} <span class="small">出现率 ${s.rate}% · ${s.n} 个间隔</span></h3>
+    <table><thead><tr><th>档位</th><th class="num">次数</th><th class="num">期望</th><th style="width:35%">对比</th></tr></thead><tbody>
+    ${rows.map(b=>`<tr><td>${b.range}${hot.has(b.range)?' <span class="tag hi">高频</span>':''}</td><td class="num">${b.count}</td><td class="num">${b.expected}</td><td><div class="bar${hot.has(b.range)?' hot':''}"><i style="width:${Math.round(100*b.count/max)}%"></i></div></td></tr>`).join('')}
+    </tbody></table></div>`;}).join('');
+  // ③
+  let hints3='';
+  d.high.forEach(n=>{(d.stat3[n].findings||[]).forEach(f=>{
+    hints3+=`<div class="note"><b>${n}</b>：间隔 ≥ <b>${f.threshold} 轮</b>后再现时，10 轮内再次出现 ${f.hit}/${f.n} 次（<b>${f.rate}%</b>，基线 ${f.baseline}%）。</div>`;});});
+  $('#hints3').innerHTML=hints3||'<div class="dim">当前数据下，未发现任何阈值满足“10 轮内再现比例 ≥ 50% 且达到基线 1.8 倍（样本 ≥ 8）”的规律。下表为各阈值的实际统计。</div>';
+  $('#cards3').innerHTML=d.high.map(n=>{
+    const s=d.stat3[n];
+    return `<div class="card"><h3>${n} <span class="small">基线 ${s.baseline}% · 最长间隔 ${s.max_gap} 轮</span></h3>
+    <table><thead><tr><th>阈值(轮)</th><th class="num">样本</th><th class="num">10轮内再现</th><th class="num">比例</th></tr></thead><tbody>
+    ${s.rows.map(r=>`<tr><td>≥${r.threshold}</td><td class="num">${r.n}</td><td class="num">${r.hit}</td><td class="num">${r.n?r.rate+'%':'—'}</td></tr>`).join('')||'<tr><td colspan="4" class="small">样本不足</td></tr>'}
+    </tbody></table></div>`;}).join('');
+  // ④
+  const k=d.stat4.conclusions;
+  $('#concl4').innerHTML=(k.common.length
+    ?k.common.map(x=>`<div class="note">共同点：前置窗口中 <b>${x.station}</b> 占比 ${x.share}%，为全量基线 ${x.base_share}% 的 <b>${x.lift} 倍</b>（${x.count} 次）。</div>`).join('')
+    :'<div class="dim">未发现显著共同点：各普通站在前置窗口中的占比与全量基线接近（倍数均 < 1.3 或样本不足）。</div>')
+    +`<div class="small" style="margin:6px 0">累计窗口 ${k.total_windows} 个 · 窗口内平均星级 ${k.avg_star}（全量平均 ${k.overall_avg_star}）</div>`;
+  $('#t4 tbody').innerHTML=k.lifts.map(x=>`<tr><td>${x.station}${x.lift>=1.3&&x.count>=10?' <span class="tag hi">显著</span>':''}</td><td class="num">${x.count}</td><td class="num">${x.share}%</td><td class="num">${x.base_share}%</td><td class="num">${x.lift}</td></tr>`).join('');
+  $('#weekSum').textContent=`按周汇总（${k.weeks.length} 周，长期保留）`;
+  $('#weeks4').innerHTML='<table><thead><tr><th>周</th><th class="num">窗口数</th></tr></thead><tbody>'+k.weeks.map(w=>`<tr><td>${w.week}</td><td class="num">${w.count}</td></tr>`).join('')+'</tbody></table>';
+  $('#recSum').textContent=`最近 7 天窗口明细（${d.stat4.recent_records.length} 条，7 天后自动清除）`;
+  $('#recs4').innerHTML=d.stat4.recent_records.map(r=>`<div class="rec"><b>${esc(r.time)}</b> 出现 <span class="tag hi">${r.station}</span>，前 10 轮：<span class="chips">${r.window.map(w=>`<span class="chip">${w}</span>`).join('')}</span></div>`).join('')||'<div class="small">近 7 天无符合条件的窗口。</div>';
+  // 完整性
+  $('#comp').innerHTML=c.missing_total===0
+    ?`<div class="note">已采集数据无缺口，${c.days.filter(x=>x.full).length} 个完整天（1440 轮/天）。</div>`
+    :`<div class="hint">检测到 ${c.missing_total} 轮缺口（${c.missing_gaps.length} 处），采集器会自动尝试从服务器补回。</div>`;
+  $('#tc tbody').innerHTML=c.days.slice().reverse().map(x=>`<tr><td>${x.date}</td><td class="num">${x.count}</td><td>${x.full?'<span class="tag good">完整</span>':'<span class="tag">进行中/部分</span>'}</td></tr>`).join('');
+}
+</script>
+</body>
+</html>
