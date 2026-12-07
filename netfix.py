@@ -122,8 +122,25 @@ def handle(client):
         hostport = parts[1]
         host, _, port = hostport.rpartition(":")
         port = int(port or 443)
-        target_ip = resolve(host) if host in DOMAINS else host
-        upstream = socket.create_connection((target_ip, port), timeout=20)
+        if host in DOMAINS:
+            upstream = None
+            for _ in range(4):  # 失效地址自动剔除后换下一个
+                try:
+                    target_ip = resolve(host)
+                except RuntimeError:
+                    break
+                try:
+                    upstream = socket.create_connection(
+                        (target_ip, port), timeout=12)
+                    break
+                except OSError:
+                    with _lock:
+                        _cache.pop(host, None)
+            if upstream is None:
+                client.close()
+                return
+        else:
+            upstream = socket.create_connection((host, port), timeout=20)
         client.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
         client.settimeout(None)
         upstream.settimeout(None)
