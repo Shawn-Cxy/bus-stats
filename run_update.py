@@ -21,6 +21,40 @@ if sys.stdout is None or sys.stderr is None:
     sys.stderr = _log
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+
+# —— 单实例锁：防止定时任务与手动运行并发操作 git ——
+LOCK_FILE = os.path.join(ROOT, "data", "update.lock")
+_lock_handle = None
+
+
+def acquire_lock():
+    global _lock_handle
+    os.makedirs(os.path.dirname(LOCK_FILE), exist_ok=True)
+    import time
+    try:
+        if os.path.exists(LOCK_FILE):
+            age = time.time() - os.path.getmtime(LOCK_FILE)
+            if age < 900:  # 15分钟内的锁视为有实例在跑
+                print("已有更新实例在运行，本次退出")
+                sys.exit(0)
+            # 过期锁（上次异常退出残留），接管
+        _lock_handle = open(LOCK_FILE, "w", encoding="utf-8")
+        _lock_handle.write(str(os.getpid()))
+        _lock_handle.flush()
+    except OSError:
+        sys.exit(0)
+
+
+def release_lock():
+    try:
+        if _lock_handle:
+            _lock_handle.close()
+        if os.path.exists(LOCK_FILE):
+            os.remove(LOCK_FILE)
+    except OSError:
+        pass
+
+
 GIT_CANDIDATES = [
     r"C:\Program Files\Git\cmd\git.exe",
     "git",
@@ -109,4 +143,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    acquire_lock()
+    try:
+        main()
+    finally:
+        release_lock()
