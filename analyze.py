@@ -134,6 +134,7 @@ def stat3(rounds, idx):
         for a, b, c in zip(pos, pos[1:], pos[2:]):
             pairs.append((b - a, c - b))
         baseline = (sum(1 for _, ng in pairs if ng <= 10) / len(pairs)) if pairs else 0
+        baseline2 = (sum(1 for _, ng in pairs if 10 < ng <= 20) / len(pairs)) if pairs else 0
         max_gap = max((pg for pg, _ in pairs), default=0)
         thresholds = [t for t in (30, 50, 80, 100, 150, 200, 250, 300, 350, 400, 500)
                       if t <= max_gap]
@@ -143,9 +144,12 @@ def stat3(rounds, idx):
             sample = [ng for pg, ng in pairs if pg >= t]
             n = len(sample)
             hit = sum(1 for ng in sample if ng <= 10)
+            hit2 = sum(1 for ng in sample if 10 < ng <= 20)
             rate = hit / n if n else 0
+            rate2 = hit2 / n if n else 0
             row = {"threshold": t, "n": n, "hit": hit,
-                   "rate": round(rate * 100, 1)}
+                   "rate": round(rate * 100, 1),
+                   "hit2": hit2, "rate2": round(rate2 * 100, 1)}
             rows.append(row)
             if n >= 8 and rate >= 0.5 and baseline > 0 and rate >= 1.8 * baseline:
                 findings.append({
@@ -155,6 +159,7 @@ def stat3(rounds, idx):
                 })
         out[name] = {"rows": rows, "findings": findings,
                      "baseline": round(baseline * 100, 1),
+                     "baseline2": round(baseline2 * 100, 1),
                      "pairs": len(pairs), "max_gap": max_gap}
     return out
 
@@ -212,17 +217,223 @@ def stat4(rounds, idx):
             })
     lifts.sort(key=lambda x: -x["lift"])
     common = [x for x in lifts if x["lift"] >= 1.3 and x["count"] >= 10]
+    avg_star = round(star_sum / win_total, 2) if win_total else 0
+    overall_avg_star = round(
+        sum(r["star"] for r in rounds) / total, 2) if total else 0
+
+    # 文字结论（网页只展示文字，不展示数据表）
+    texts = []
+    if not windows:
+        texts.append("暂无符合条件的前置窗口（高星站出现前10轮全为普通站），无法分析。")
+    else:
+        if common:
+            parts = [f"{x['station']}在窗口中出现频率是平时的{x['lift']}倍"
+                     for x in common]
+            texts.append("发现共同点：" + "；".join(parts)
+                         + "。即高星站出现前的10轮里，这些站偏多。")
+        else:
+            top = lifts[0] if lifts else None
+            t = "未发现显著共同点：前置窗口中各普通站的出现比例与整体基线接近"
+            if top:
+                t += f"（偏离最大的{top['station']}也仅为基线的{top['lift']}倍，未达1.3倍显著线）"
+            texts.append(t + "。目前数据不支持“某类普通站预示高星站”的规律。")
+        if avg_star and overall_avg_star:
+            diff = avg_star - overall_avg_star
+            if abs(diff) / overall_avg_star >= 0.1:
+                trend = "偏低" if diff < 0 else "偏高"
+                texts.append(f"窗口内平均星级{avg_star}，比全量平均{overall_avg_star}"
+                             f"{trend}{abs(round(diff, 2))}星：高星站到来前往往先经历一段低星站密集期。"
+                             if diff < 0 else
+                             f"窗口内平均星级{avg_star}，比全量平均{overall_avg_star}偏高。")
+            else:
+                texts.append(f"窗口内平均星级{avg_star}与全量平均{overall_avg_star}接近，星级无明显前兆。")
+        texts.append(f"以上结论基于累计{len(windows)}个窗口；明细仅在本地保留7天用于按周复核，"
+                     f"网页不展示原始记录。")
     conclusions = {
         "total_windows": len(windows),
-        "avg_star": round(star_sum / win_total, 2) if win_total else 0,
-        "overall_avg_star": round(
-            sum(r["star"] for r in rounds) / total, 2) if total else 0,
+        "avg_star": avg_star,
+        "overall_avg_star": overall_avg_star,
         "lifts": lifts,
         "common": common,
         "weeks": [{"week": k, "count": v} for k, v in sorted(week_cnt.items())],
+        "texts": texts,
     }
-    return {"conclusions": conclusions, "recent_records": recent_records,
-            "keep_days": 7}
+    # 明细仅写本地文件（7天滚动，随每次运行重建），不进网页数据
+    os.makedirs(os.path.join(ROOT, "data"), exist_ok=True)
+    detail_path = os.path.join(ROOT, "data", "stat4_recent.json")
+    with open(detail_path, "w", encoding="utf-8") as f:
+        json.dump({"keep_days": 7, "records": recent_records}, f,
+                  ensure_ascii=False)
+    return {"conclusions": conclusions, "keep_days": 7}
+
+
+def stat5(rounds, idx):
+    """短间隔（≤20轮）再现前置分析：与长间隔(>20轮)再现的前置窗口对比找共通点。
+
+    对海岛/天空/银河每次“距上次出现≤20轮”的再现，取其前10轮窗口，
+    统计普通站构成、平均星级、连站(与前一轮相同)次数，与长间隔再现
+    的前置窗口对比；同时检查三站短间隔再现是否彼此聚集。
+    """
+    total = len(rounds)
+    baseline_cnt = Counter(r["name"] for r in rounds)
+
+    def profile(window):
+        cnt = Counter(w["name"] for w in window)
+        star = sum(w["star"] for w in window) / len(window) if window else 0
+        return cnt, star
+
+    short_cnt, long_cnt = Counter(), Counter()
+    short_star, long_star = [], []
+    short_rep, long_rep = [], []
+    short_n = long_n = 0
+    per_station = {}
+    for name in HIGH:
+        pos = idx.get(name, [])
+        s_cnt = Counter()
+        s_n = 0
+        s_star = []
+        for a, b in zip(pos, pos[1:]):
+            gap = b - a
+            if b < 10:
+                continue
+            window = rounds[b - 10:b]
+            cnt, star = profile(window)
+            rep = sum(1 for x, y in zip(window, window[1:])
+                      if x["name"] == y["name"])
+            if gap <= 20:
+                short_cnt.update(cnt)
+                short_star.append(star)
+                short_rep.append(rep)
+                short_n += 1
+                s_cnt.update(cnt)
+                s_n += 1
+                s_star.append(star)
+            else:
+                long_cnt.update(cnt)
+                long_star.append(star)
+                long_rep.append(rep)
+                long_n += 1
+        per_station[name] = {"short_n": s_n, "cnt": s_cnt,
+                             "star": round(sum(s_star) / len(s_star), 2)
+                             if s_star else 0}
+
+    def lifts_of(cnt):
+        tot = sum(cnt.values())
+        out = []
+        for st in STATIONS:
+            if st in HIGH_SET:
+                continue
+            share = cnt.get(st, 0) / tot if tot else 0
+            base = baseline_cnt.get(st, 0) / total if total else 0
+            if base > 0:
+                out.append({"station": st, "count": cnt.get(st, 0),
+                            "lift": round(share / base, 2)})
+        out.sort(key=lambda x: -x["lift"])
+        return out
+
+    s_lifts = lifts_of(short_cnt)
+    l_lifts = lifts_of(long_cnt)
+    l_map = {x["station"]: x["lift"] for x in l_lifts}
+    # 短间隔特有偏多站：短窗倍数≥1.3 且明显高于长窗倍数
+    distinctive = [x for x in s_lifts
+                   if x["lift"] >= 1.3 and x["count"] >= 20
+                   and x["lift"] >= l_map.get(x["station"], 0) + 0.15]
+    # 三站共通：在各自短窗中都偏多(≥1.15)的站
+    shared = []
+    for st in STATIONS:
+        if st in HIGH_SET:
+            continue
+        base = baseline_cnt.get(st, 0) / total if total else 0
+        if base <= 0:
+            continue
+        ok = True
+        ratios = []
+        for name in HIGH:
+            ps = per_station[name]
+            tot = sum(ps["cnt"].values())
+            share = ps["cnt"].get(st, 0) / tot if tot else 0
+            r = share / base
+            ratios.append(round(r, 2))
+            if r < 1.15 or ps["cnt"].get(st, 0) < 8:
+                ok = False
+        if ok:
+            shared.append({"station": st, "ratios": ratios})
+
+    s_star_avg = round(sum(short_star) / len(short_star), 2) if short_star else 0
+    l_star_avg = round(sum(long_star) / len(long_star), 2) if long_star else 0
+    s_rep_avg = round(sum(short_rep) / len(short_rep), 2) if short_rep else 0
+    l_rep_avg = round(sum(long_rep) / len(long_rep), 2) if long_rep else 0
+
+    # 高星站彼此聚集：短间隔再现前10轮内出现其他高星站的比例
+    cluster = {}
+    for name in HIGH:
+        pos = idx.get(name, [])
+        n = hit = 0
+        for a, b in zip(pos, pos[1:]):
+            if b - a > 20 or b < 10:
+                continue
+            n += 1
+            if any(w["name"] in HIGH_SET and w["name"] != name
+                   for w in rounds[b - 10:b]):
+                hit += 1
+        cluster[name] = {"n": n, "hit": hit,
+                         "rate": round(hit / n * 100, 1) if n else 0}
+
+    texts = []
+    if short_n < 10:
+        texts.append("短间隔（≤20轮）再现样本不足，暂无法分析。")
+    else:
+        texts.append(f"共分析{short_n}次短间隔（≤20轮）再现，"
+                     f"与{long_n}次长间隔（>20轮）再现的前置10轮对比：")
+        if distinctive:
+            parts = [f"{x['station']}（短窗占比为平时{x['lift']}倍，"
+                     f"长窗仅{l_map.get(x['station'], 0)}倍）" for x in distinctive]
+            texts.append("短间隔再现的前置窗口中偏多的站：" + "；".join(parts) + "。")
+        else:
+            texts.append("短间隔再现的前置窗口中，没有哪个普通站显著偏多"
+                         "（各站占比均不足平时1.3倍，或与长间隔窗口无差异），"
+                         "即短间隔再现与普通站的构成无明显关联。")
+        if shared:
+            parts = [f"{x['station']}（海岛/天空/银河短窗分别为平时的"
+                     f"{x['ratios'][0]}/{x['ratios'][1]}/{x['ratios'][2]}倍）"
+                     for x in shared]
+            texts.append("三站共通点：" + "；".join(parts)
+                         + "，即三个高星站短间隔再现前都倾向出现这些站。")
+        else:
+            texts.append("三站共通点：未发现在三个高星站的短间隔前置窗口中"
+                         "都一致偏多的普通站，三站的短间隔再现各有随机性。")
+        if s_star_avg and l_star_avg:
+            if abs(s_star_avg - l_star_avg) / l_star_avg >= 0.08:
+                trend = "更低" if s_star_avg < l_star_avg else "更高"
+                texts.append(f"短间隔再现前10轮平均星级{s_star_avg}，"
+                             f"比长间隔再现前{l_star_avg}{trend}，"
+                             "提示短间隔再现前的站点星级结构有差异。")
+            else:
+                texts.append(f"短间隔与长间隔再现前的平均星级接近"
+                             f"（{s_star_avg} 对 {l_star_avg}），星级无区分度。")
+        if abs(s_rep_avg - l_rep_avg) >= 0.3:
+            trend = "更多" if s_rep_avg > l_rep_avg else "更少"
+            texts.append(f"短间隔再现前10轮中“连续两轮同站”平均{s_rep_avg}次，"
+                         f"比长间隔再现前（{l_rep_avg}次）{trend}。")
+        # 随机对照：任意10轮窗口内出现“其他高星站”的概率
+        p_other = {name: sum(baseline_cnt.get(o, 0) for o in HIGH
+                             if o != name) / total if total else 0
+                   for name in HIGH}
+        cl_parts = []
+        clustered = 0
+        for name in HIGH:
+            exp_rate = (1 - (1 - p_other[name]) ** 10) * 100
+            obs = cluster[name]["rate"]
+            cl_parts.append(f"{name}{obs}%（随机约{round(exp_rate, 1)}%）")
+            if cluster[name]["n"] >= 10 and obs >= 1.3 * exp_rate:
+                clustered += 1
+        verdict = ("明显高于随机水平，高星站确实倾向成簇出现——一个高星站出现后，"
+                   "短期内其他高星站也更容易出现。" if clustered >= 2
+                   else "与随机水平接近，未见明显成簇现象。")
+        texts.append("高星站聚集现象：短间隔再现前10轮内出现其他高星站的比例为 "
+                     + "、".join(cl_parts) + "，" + verdict)
+    return {"texts": texts, "short_n": short_n, "long_n": long_n,
+            "cluster": cluster}
 
 
 def completeness(rounds):
@@ -260,6 +471,7 @@ def main():
         "stat2": stat2(rounds, idx),
         "stat3": stat3(rounds, idx),
         "stat4": stat4(rounds, idx),
+        "stat5": stat5(rounds, idx),
     }
     os.makedirs(SITE_DIR, exist_ok=True)
     path = os.path.join(SITE_DIR, "data.json")

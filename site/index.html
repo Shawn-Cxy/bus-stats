@@ -65,25 +65,28 @@ details summary{cursor:pointer;font-size:13px;color:var(--accent);margin:6px 0}
 
   <section>
     <h2>② 高星站间隔分档（每 10 轮一档）</h2>
-    <div class="sub">统计海岛 / 天空 / 银河两次出现之间的间隔落在各档的次数；“期望”是按各站实际出现率推算的随机均匀参考值，观察值 ≥ 期望 1.5 倍且样本 ≥ 6 时给出高频提示。全部基于已发生的实际数据。</div>
+    <div class="sub">统计海岛 / 天空 / 银河两次出现之间的间隔落在各档的实际次数。与随机分布相比明显偏多的档位会标注“高频”提示。全部基于已发生的实际数据。</div>
     <div id="hints2"></div>
     <div class="grid3" id="cards2"></div>
   </section>
 
   <section>
-    <h2>③ 长间隔后再现 → 10 轮内再现比例</h2>
-    <div class="sub">统计“间隔 ≥ T 轮后再次出现，随后 10 轮内又出现”的历史比例。只统计已有下一次出现的事件（最后一次出现不计入）。这是历史事实统计，不是预测。</div>
+    <h2>③ 长间隔后再现 → 短期再现比例</h2>
+    <div class="sub">统计“间隔 ≥ T 轮后再次出现，随后 10 轮内 / 11-20 轮内又出现”的历史比例。只统计已有下一次出现的事件（最后一次出现不计入）。这是历史事实统计，不是预测。</div>
     <div id="hints3"></div>
     <div class="grid3" id="cards3"></div>
   </section>
 
   <section>
-    <h2>④ 高星站前置窗口分析</h2>
-    <div class="sub">海岛 / 天空 / 银河出现前 10 轮全部为普通站时，记录该 10 站窗口。占比与全量基线对比，倍数 ≥ 1.3 且次数 ≥ 10 视为显著共同点。明细仅保留最近 7 天，更早只保留汇总结论（按周汇总）。</div>
+    <h2>④ 高星站前置窗口分析（结论）</h2>
+    <div class="sub">海岛 / 天空 / 银河出现前 10 轮全部为普通站时记录该窗口，分析是否存在规律。明细仅在本地保留 7 天供按周复核，网页只呈现文字结论。</div>
     <div id="concl4"></div>
-    <table id="t4"><thead><tr><th>普通站</th><th class="num">窗口内次数</th><th class="num">窗口内占比</th><th class="num">全量基线占比</th><th class="num">倍数</th></tr></thead><tbody></tbody></table>
-    <details><summary id="weekSum">按周汇总</summary><div id="weeks4"></div></details>
-    <details open><summary id="recSum">最近 7 天窗口明细</summary><div class="scroll" id="recs4"></div></details>
+  </section>
+
+  <section>
+    <h2>⑤ 短间隔（20 轮内）再现共通点分析</h2>
+    <div class="sub">针对海岛 / 天空 / 银河距上次出现 ≤ 20 轮就再次出现的情况，分析其前置 10 轮是否有共通规律（与长间隔再现对比、三站之间对比）。基于实际数据的文字结论。</div>
+    <div id="concl5"></div>
   </section>
 
   <section>
@@ -122,15 +125,15 @@ function render(d){
   // ②
   let hints='';
   d.high.forEach(n=>{(d.stat2[n].hints||[]).forEach(h=>{
-    hints+=`<div class="hint">提示：<b>${n}</b> 在间隔 <b>${esc(h.range)}</b> 档出现 ${h.count} 次，约为随机期望 ${h.expected} 次的 <b>${h.ratio} 倍</b>，该档位偏高频（样本 ${d.stat2[n].n} 个间隔）。</div>`;});});
-  $('#hints2').innerHTML=hints||'<div class="dim">当前数据下未发现显著高频档位（观察值未达期望的 1.5 倍）。</div>';
+    hints+=`<div class="hint">提示：<b>${n}</b> 在间隔 <b>${esc(h.range)}</b> 档出现 ${h.count} 次，明显多于随机分布应有的水平（约 <b>${h.ratio} 倍</b>），该档位偏高频（样本 ${d.stat2[n].n} 个间隔）。</div>`;});});
+  $('#hints2').innerHTML=hints||'<div class="dim">当前数据下未发现显著高频档位。</div>';
   $('#cards2').innerHTML=d.high.map(n=>{
-    const s=d.stat2[n];const rows=(s.buckets||[]).filter(b=>b.count>0||b.expected>=1);
-    const max=Math.max(1,...rows.map(b=>Math.max(b.count,b.expected)));
+    const s=d.stat2[n];const rows=(s.buckets||[]).filter(b=>b.count>0);
+    const max=Math.max(1,...rows.map(b=>b.count));
     const hot=new Set((s.hints||[]).map(h=>h.range.replace('轮','')));
     return `<div class="card"><h3>${n} <span class="small">出现率 ${s.rate}% · ${s.n} 个间隔</span></h3>
-    <table><thead><tr><th>档位</th><th class="num">次数</th><th class="num">期望</th><th style="width:35%">对比</th></tr></thead><tbody>
-    ${rows.map(b=>`<tr><td>${b.range}${hot.has(b.range)?' <span class="tag hi">高频</span>':''}</td><td class="num">${b.count}</td><td class="num">${b.expected}</td><td><div class="bar${hot.has(b.range)?' hot':''}"><i style="width:${Math.round(100*b.count/max)}%"></i></div></td></tr>`).join('')}
+    <table><thead><tr><th>档位</th><th class="num">次数</th><th style="width:45%">分布</th></tr></thead><tbody>
+    ${rows.map(b=>`<tr><td>${b.range}${hot.has(b.range)?' <span class="tag hi">高频</span>':''}</td><td class="num">${b.count}</td><td><div class="bar${hot.has(b.range)?' hot':''}"><i style="width:${Math.round(100*b.count/max)}%"></i></div></td></tr>`).join('')}
     </tbody></table></div>`;}).join('');
   // ③
   let hints3='';
@@ -139,21 +142,22 @@ function render(d){
   $('#hints3').innerHTML=hints3||'<div class="dim">当前数据下，未发现任何阈值满足“10 轮内再现比例 ≥ 50% 且达到基线 1.8 倍（样本 ≥ 8）”的规律。下表为各阈值的实际统计。</div>';
   $('#cards3').innerHTML=d.high.map(n=>{
     const s=d.stat3[n];
-    return `<div class="card"><h3>${n} <span class="small">基线 ${s.baseline}% · 最长间隔 ${s.max_gap} 轮</span></h3>
-    <table><thead><tr><th>阈值(轮)</th><th class="num">样本</th><th class="num">10轮内再现</th><th class="num">比例</th></tr></thead><tbody>
-    ${s.rows.map(r=>`<tr><td>≥${r.threshold}</td><td class="num">${r.n}</td><td class="num">${r.hit}</td><td class="num">${r.n?r.rate+'%':'—'}</td></tr>`).join('')||'<tr><td colspan="4" class="small">样本不足</td></tr>'}
+    return `<div class="card"><h3>${n} <span class="small">基线：10轮内 ${s.baseline}% / 11-20轮 ${s.baseline2}% · 最长间隔 ${s.max_gap} 轮</span></h3>
+    <table><thead><tr><th>阈值(轮)</th><th class="num">样本</th><th class="num">10轮内</th><th class="num">11-20轮</th></tr></thead><tbody>
+    ${s.rows.map(r=>`<tr><td>≥${r.threshold}</td><td class="num">${r.n}</td><td class="num">${r.n?r.hit+'次 '+r.rate+'%':'—'}</td><td class="num">${r.n?(r.hit2||0)+'次 '+(r.rate2||0)+'%':'—'}</td></tr>`).join('')||'<tr><td colspan="4" class="small">样本不足</td></tr>'}
     </tbody></table></div>`;}).join('');
-  // ④
+  // ④ 纯文字结论
   const k=d.stat4.conclusions;
-  $('#concl4').innerHTML=(k.common.length
-    ?k.common.map(x=>`<div class="note">共同点：前置窗口中 <b>${x.station}</b> 占比 ${x.share}%，为全量基线 ${x.base_share}% 的 <b>${x.lift} 倍</b>（${x.count} 次）。</div>`).join('')
-    :'<div class="dim">未发现显著共同点：各普通站在前置窗口中的占比与全量基线接近（倍数均 < 1.3 或样本不足）。</div>')
-    +`<div class="small" style="margin:6px 0">累计窗口 ${k.total_windows} 个 · 窗口内平均星级 ${k.avg_star}（全量平均 ${k.overall_avg_star}）</div>`;
-  $('#t4 tbody').innerHTML=k.lifts.map(x=>`<tr><td>${x.station}${x.lift>=1.3&&x.count>=10?' <span class="tag hi">显著</span>':''}</td><td class="num">${x.count}</td><td class="num">${x.share}%</td><td class="num">${x.base_share}%</td><td class="num">${x.lift}</td></tr>`).join('');
-  $('#weekSum').textContent=`按周汇总（${k.weeks.length} 周，长期保留）`;
-  $('#weeks4').innerHTML='<table><thead><tr><th>周</th><th class="num">窗口数</th></tr></thead><tbody>'+k.weeks.map(w=>`<tr><td>${w.week}</td><td class="num">${w.count}</td></tr>`).join('')+'</tbody></table>';
-  $('#recSum').textContent=`最近 7 天窗口明细（${d.stat4.recent_records.length} 条，7 天后自动清除）`;
-  $('#recs4').innerHTML=d.stat4.recent_records.map(r=>`<div class="rec"><b>${esc(r.time)}</b> 出现 <span class="tag hi">${r.station}</span>，前 10 轮：<span class="chips">${r.window.map(w=>`<span class="chip">${w}</span>`).join('')}</span></div>`).join('')||'<div class="small">近 7 天无符合条件的窗口。</div>';
+  $('#concl4').innerHTML=(k.texts||[]).map((t,i)=>{
+    const cls=t.startsWith('发现共同点')?'note':(t.startsWith('未发现')?'dim':'dim');
+    return `<div class="${i===0?(k.common.length?'note':'dim'):'dim'}">${esc(t)}</div>`;
+  }).join('')||'<div class="dim">暂无结论。</div>';
+  // ⑤ 短间隔共通点文字分析
+  const s5=d.stat5||{texts:[]};
+  $('#concl5').innerHTML=(s5.texts||[]).map((t,i)=>{
+    const good=t.includes('共通点：')&&!t.includes('未发现')||t.startsWith('短间隔再现的前置窗口中偏多');
+    return `<div class="${good?'note':'dim'}">${esc(t)}</div>`;
+  }).join('')||'<div class="dim">暂无结论。</div>';
   // 完整性
   $('#comp').innerHTML=c.missing_total===0
     ?`<div class="note">已采集数据无缺口，${c.days.filter(x=>x.full).length} 个完整天（1440 轮/天）。</div>`
