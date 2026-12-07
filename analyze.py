@@ -1,29 +1,57 @@
 # -*- coding: utf-8 -*-
-"""梦想巴士统计分析：读取 data/rounds/*.csv，生成 site/data.json。
+"""梦想巴士 / 星穹航线 统计分析。
 
-四项统计（全部基于实际历史数据，不做预测）：
-1. 各目的地到达间隔的平均/最少/最长轮数，支持按日期筛选；
-2. 海岛/天空/银河的间隔按每10轮一档计数，找出显著高频档位；
-3. 高星站长间隔后再次出现，10轮内再次出现的历史比例（按阈值分层）；
-4. 高星站出现前10轮均为普通站时，记录该10站窗口，分析共同点；
-   明细仅保留最近7天，更早只保留汇总结论。
+巴士: data/rounds/*.csv    -> site/data.json
+星穹: data/xingqiong/*.csv -> site/xingqiong.json
+
+统计口径两游戏一致（全部基于实际历史数据，不做预测）；
+巴士高星站=海岛/天空/银河，星穹高星站=土星/天王星/海王星。
+用法: python analyze.py [--game bus|xingqiong]（默认两个都算）
 """
 import csv
 import json
 import math
 import os
+import sys
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = os.path.join(ROOT, "data", "rounds")
 SITE_DIR = os.path.join(ROOT, "site")
 TZ = timezone(timedelta(hours=8))
 
-STATIONS = ["小镇", "山丘", "湖泊", "草原", "沙漠", "森林",
-            "沙滩", "冰河", "雪山", "海岛", "天空", "银河"]
-HIGH = ["海岛", "天空", "银河"]
+GAME_CFG = {
+    "bus": {
+        "data_dir": os.path.join(ROOT, "data", "rounds"),
+        "out": "data.json",
+        "stations": ["小镇", "山丘", "湖泊", "草原", "沙漠", "森林",
+                     "沙滩", "冰河", "雪山", "海岛", "天空", "银河"],
+        "high": ["海岛", "天空", "银河"],
+        "title": "梦想巴士",
+    },
+    "xingqiong": {
+        "data_dir": os.path.join(ROOT, "data", "xingqiong"),
+        "out": "xingqiong.json",
+        "stations": ["水星", "金星", "火星", "木星", "土星",
+                     "天王星", "海王星"],
+        "high": ["土星", "天王星", "海王星"],
+        "title": "星穹航线",
+    },
+}
+# 运行时由 configure() 设置
+DATA_DIR = GAME_CFG["bus"]["data_dir"]
+STATIONS = GAME_CFG["bus"]["stations"]
+HIGH = GAME_CFG["bus"]["high"]
 HIGH_SET = set(HIGH)
+
+
+def configure(game):
+    global DATA_DIR, STATIONS, HIGH, HIGH_SET
+    cfg = GAME_CFG[game]
+    DATA_DIR = cfg["data_dir"]
+    STATIONS = cfg["stations"]
+    HIGH = cfg["high"]
+    HIGH_SET = set(HIGH)
 
 
 def load_rounds():
@@ -307,7 +335,7 @@ def stat4(rounds, idx):
         texts.append("注意：以上是历史统计中的显著搭配，样本仍有限，"
                      "不构成对下一轮的预测保证。")
     else:
-        texts.append("未发现显著固定搭配：所有2~4轮序列之后出现海岛/天空/银河的概率，"
+        texts.append(f"未发现显著固定搭配：所有2~4轮序列之后出现{'/'.join(HIGH)}的概率，"
                      "均未显著超出各自平时的出现率。当前数据不支持"
                      "某组站点顺序预示高星站的规律。")
     if avg_star and overall_avg_star and abs(avg_star - overall_avg_star) / overall_avg_star >= 0.1:
@@ -326,7 +354,8 @@ def stat4(rounds, idx):
     }
     # 明细仅写本地文件（7天滚动，随每次运行重建），不进网页数据
     os.makedirs(os.path.join(ROOT, "data"), exist_ok=True)
-    detail_path = os.path.join(ROOT, "data", "stat4_recent.json")
+    suffix = "xingqiong" if DATA_DIR.endswith("xingqiong") else "bus"
+    detail_path = os.path.join(ROOT, "data", f"stat4_recent_{suffix}.json")
     with open(detail_path, "w", encoding="utf-8") as f:
         json.dump({"keep_days": 7, "records": recent_records}, f,
                   ensure_ascii=False)
@@ -690,7 +719,7 @@ def stat6(rounds):
         wd_rows.append(row)
 
     texts = []
-    texts.append(f"把每天1440轮按北京时间对齐，从五个维度检验海岛/天空/银河"
+    texts.append(f"把每天1440轮按北京时间对齐，从五个维度检验{'/'.join(HIGH)}"
                  f"是否在固定时间偏多：精确分钟、以该时刻为起点的10分钟窗口、"
                  f"小时段、星期几（整天）、星期几×小时段。"
                  f"共{total}轮（覆盖{n_days}天），全部用精确二项检验+多重比较校正"
@@ -777,12 +806,17 @@ def completeness(rounds):
             "missing_total": sum(g["missing"] for g in gaps)}
 
 
-def main():
+def analyze_game(game):
+    configure(game)
+    cfg = GAME_CFG[game]
     rounds = load_rounds()
     if not rounds:
-        raise SystemExit("没有数据，请先运行 collector.py")
+        print(f"[{game}] 没有数据，跳过（请先运行 collector.py）")
+        return False
     idx = occurrence_indexes(rounds)
     payload = {
+        "game": game,
+        "title": cfg["title"],
         "generated_at": datetime.now(TZ).strftime("%Y-%m-%d %H:%M:%S"),
         "latest_round": rounds[-1]["time"],
         "range": {"from": rounds[0]["time"], "to": rounds[-1]["time"]},
@@ -796,12 +830,22 @@ def main():
         "stat6": stat6(rounds),
     }
     os.makedirs(SITE_DIR, exist_ok=True)
-    path = os.path.join(SITE_DIR, "data.json")
+    path = os.path.join(SITE_DIR, cfg["out"])
     with open(path, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
-    print(f"分析完成: {len(rounds)} 轮 -> {path} "
+    print(f"[{game}] 分析完成: {len(rounds)} 轮 -> {path} "
           f"({os.path.getsize(path)/1024:.0f} KB)")
+    return True
 
 
 if __name__ == "__main__":
-    main()
+    only = None
+    if "--game" in sys.argv:
+        only = sys.argv[sys.argv.index("--game") + 1]
+    games = [only] if only else list(GAME_CFG)
+    ok = False
+    for g in games:
+        if analyze_game(g):
+            ok = True
+    if not ok:
+        raise SystemExit("没有数据，请先运行 collector.py")

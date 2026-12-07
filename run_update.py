@@ -99,8 +99,9 @@ def run(cmd, env=None, check=True):
 
 
 def main():
-    run([sys.executable, os.path.join(ROOT, "collector.py")])
-    run([sys.executable, os.path.join(ROOT, "analyze.py")])
+    # 双游戏：单个游戏接口失败不阻塞另一个游戏的更新
+    run([sys.executable, os.path.join(ROOT, "collector.py")], check=False)
+    run([sys.executable, os.path.join(ROOT, "analyze.py")], check=False)
 
     git = find_git()
     if not git:

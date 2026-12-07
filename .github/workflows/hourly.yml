@@ -19,14 +19,14 @@ jobs:
         with:
           python-version: "3.12"
       - name: Collect rounds
-        run: python collector.py
+        run: python collector.py || true
       - name: Analyze
         run: python analyze.py
       - name: Commit and push
         run: |
           git config user.name "bus-stats-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add data/rounds site/data.json
+          git add data/rounds data/xingqiong site/data.json site/xingqiong.json
           if git diff --cached --quiet; then
             echo "no changes"
           else

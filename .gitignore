@@ -6,5 +6,7 @@ data/update.log
 data/update.lock
 data/gh_token.txt
 data/stat4_recent.json
+data/stat4_recent_bus.json
+data/stat4_recent_xingqiong.json
 .DS_Store
 Thumbs.db

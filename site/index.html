@@ -56,11 +56,21 @@ details summary{cursor:pointer;font-size:13px;color:var(--accent);margin:6px 0}
 .clabel{font-size:10px;color:var(--muted);white-space:nowrap}
 .legend{display:flex;gap:14px;font-size:12px;color:var(--muted);margin:8px 0}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px}
+.titlebar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:2px}
+.switch{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.switch button{border:none;background:#fff;padding:7px 18px;font-size:13px;cursor:pointer;color:var(--muted)}
+.switch button.active{background:var(--accent);color:#fff;font-weight:600}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>梦想巴士 · 每日统计</h1>
+  <div class="titlebar">
+    <h1 id="pageTitle">梦想巴士 · 每日统计</h1>
+    <div class="switch">
+      <button id="btnBus" class="active" onclick="switchGame('bus')">巴士</button>
+      <button id="btnXq" onclick="switchGame('xingqiong')">星穹</button>
+    </div>
+  </div>
   <div class="meta" id="meta">加载中…</div>
   <div id="loading">正在加载数据…</div>
   <div id="app" hidden>
@@ -78,13 +88,13 @@ details summary{cursor:pointer;font-size:13px;color:var(--accent);margin:6px 0}
       <label>周 <select id="weekSel"></select></label>
       <span class="small" id="weekInfo"></span>
     </div>
-    <div class="legend"><span><i style="background:#0ea5e9"></i>海岛</span><span><i style="background:#8b5cf6"></i>天空</span><span><i style="background:#f59e0b"></i>银河</span></div>
+    <div class="legend" id="legend1"></div>
     <div class="chart" id="chart1"></div>
   </section>
 
   <section>
     <h2>② 高星站间隔分档（每 10 轮一档）</h2>
-    <div class="sub">统计海岛 / 天空 / 银河两次出现之间的间隔落在各档的实际次数。与随机分布相比明显偏多的档位会标注“高频”提示。全部基于已发生的实际数据。</div>
+    <div class="sub" id="sub2">统计高星站两次出现之间的间隔落在各档的实际次数。与随机分布相比明显偏多的档位会标注“高频”提示。全部基于已发生的实际数据。</div>
     <div id="hints2"></div>
     <div class="grid3" id="cards2"></div>
   </section>
@@ -98,16 +108,16 @@ details summary{cursor:pointer;font-size:13px;color:var(--accent);margin:6px 0}
 
   <section>
     <h2>④ 高星站前置固定搭配分析</h2>
-    <div class="sub">扫描全部历史数据，寻找“某组站点连续出现后，下一轮大概率是海岛 / 天空 / 银河”的固定搭配（如 小镇-沙漠-森林 → 银河）。仅列出通过显著性检验的搭配，文字呈现；前置窗口明细在本地保留 7 天供复核。</div>
+    <div class="sub" id="sub4">扫描全部历史数据，寻找“某组站点连续出现后，下一轮大概率是高星站”的固定搭配。仅列出通过显著性检验的搭配，文字呈现；前置窗口明细在本地保留 7 天供复核。</div>
     <div id="concl4"></div>
   </section>
 
   <section>
     <h2>⑤ 每天固定时刻的高星站倾向</h2>
-    <div class="sub">把每天 1440 轮按北京时间对齐，从精确分钟、10 分钟窗口、小时段、星期几、星期几×小时段五个维度检验海岛 / 天空 / 银河是否偏多。已做多重比较校正排除偶然。基于实际数据，不是预测。</div>
+    <div class="sub" id="sub5">把每天 1440 轮按北京时间对齐，从精确分钟、10 分钟窗口、小时段、星期几、星期几×小时段五个维度检验高星站是否偏多。已做多重比较校正排除偶然。基于实际数据，不是预测。</div>
     <div id="concl6"></div>
-    <details><summary>星期分布表（各星期几三站出现次数）</summary><table id="t6w"><thead><tr><th>星期</th><th class="num">轮数</th><th class="num">海岛</th><th class="num">天空</th><th class="num">银河</th></tr></thead><tbody></tbody></table></details>
-    <details><summary>小时级分布表（各小时段三站出现次数）</summary><div class="scroll"><table id="t6"><thead><tr><th>时段</th><th class="num">轮数</th><th class="num">海岛</th><th class="num">天空</th><th class="num">银河</th></tr></thead><tbody></tbody></table></div></details>
+    <details><summary>星期分布表（各星期几高星站出现次数）</summary><table id="t6w"><thead id="t6whead"></thead><tbody></tbody></table></details>
+    <details><summary>小时级分布表（各小时段高星站出现次数）</summary><div class="scroll"><table id="t6"><thead id="t6head"></thead><tbody></tbody></table></div></details>
   </section>
 
   <section>
@@ -118,14 +128,44 @@ details summary{cursor:pointer;font-size:13px;color:var(--accent);margin:6px 0}
   </section>
 
   </div>
-  <footer>数据来源 zykck.top/dream_bus · 每天自动更新 · 统计仅描述历史，不构成预测</footer>
+  <footer id="footer">数据来源 zykck.top · 每天自动更新 · 统计仅描述历史，不构成预测</footer>
 </div>
 <script>
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-fetch('data.json?t='+Date.now()).then(r=>r.json()).then(render).catch(e=>{$('#loading').textContent='数据加载失败: '+e;});
+const GAME_FILES={bus:'data.json',xingqiong:'xingqiong.json'};
+const GAME_NAMES={bus:'梦想巴士',xingqiong:'星穹航线'};
+const GAME_SRC={bus:'zykck.top/dream_bus',xingqiong:'zykck.top/gongcheng/xingqiong'};
+const PALETTE=['#0ea5e9','#8b5cf6','#f59e0b'];
+let curGame=location.hash==='#xingqiong'?'xingqiong':'bus';
+function switchGame(g){
+  if(g===curGame&&$('#app').hidden===false)return;
+  curGame=g;
+  location.hash=g==='xingqiong'?'#xingqiong':'';
+  loadGame(g);
+}
+function loadGame(g){
+  $('#loading').hidden=false;$('#loading').textContent='正在加载数据…';$('#app').hidden=true;
+  $('#btnBus').classList.toggle('active',g==='bus');
+  $('#btnXq').classList.toggle('active',g==='xingqiong');
+  fetch(GAME_FILES[g]+'?t='+Date.now()).then(r=>r.json()).then(render).catch(e=>{$('#loading').textContent='数据加载失败: '+e;});
+}
+loadGame(curGame);
 function render(d){
   $('#loading').hidden=true;$('#app').hidden=false;
+  const g=d.game||'bus';
+  const hc={};d.high.forEach((n,i)=>hc[n]=PALETTE[i%3]);
+  $('#pageTitle').textContent=(d.title||GAME_NAMES[g])+' · 每日统计';
+  document.title=(d.title||GAME_NAMES[g])+' · 每日统计';
+  $('#footer').textContent='数据来源 '+(GAME_SRC[g]||'zykck.top')+' · 每天自动更新 · 统计仅描述历史，不构成预测';
+  $('#legend1').innerHTML=d.high.map(n=>`<span><i style="background:${hc[n]}"></i>${n}</span>`).join('');
+  const hiTxt=d.high.join(' / ');
+  $('#sub2').textContent=`统计 ${hiTxt} 两次出现之间的间隔落在各档的实际次数。与随机分布相比明显偏多的档位会标注“高频”提示。全部基于已发生的实际数据。`;
+  $('#sub4').textContent=`扫描全部历史数据，寻找“某组站点连续出现后，下一轮大概率是 ${hiTxt}”的固定搭配。仅列出通过显著性检验的搭配，文字呈现；前置窗口明细在本地保留 7 天供复核。`;
+  $('#sub5').textContent=`把每天 1440 轮按北京时间对齐，从精确分钟、10 分钟窗口、小时段、星期几、星期几×小时段五个维度检验 ${hiTxt} 是否偏多。已做多重比较校正排除偶然。基于实际数据，不是预测。`;
+  const headHtml='<tr><th>星期</th><th class="num">轮数</th>'+d.high.map(n=>`<th class="num">${n}</th>`).join('')+'</tr>';
+  $('#t6whead').innerHTML=headHtml;
+  $('#t6head').innerHTML=headHtml.replace('星期','时段');
   const c=d.completeness;
   $('#meta').innerHTML=`数据范围 <b>${esc(d.range.from)}</b> ~ <b>${esc(d.range.to)}</b> · 共 <b>${c.total}</b> 轮 · 缺失 <b>${c.missing_total}</b> 轮 · 更新于 ${esc(d.generated_at)}`;
   // ①
@@ -165,7 +205,7 @@ function render(d){
   $('#hints3').innerHTML=hints3||'<div class="dim">当前数据下，未发现任何区间满足“10 轮内再现比例 ≥ 50% 且达到基线 1.8 倍（样本 ≥ 8）”的规律。下表为各区间的实际统计。</div>';
   $('#cards3').innerHTML=d.high.map(n=>{
     const s=d.stat3[n];
-    const wide=n==='银河'?' wide':'';
+    const wide=n===d.high[d.high.length-1]?' wide':'';
     const cell=(hit,rate)=>`${hit}次<br><span class="small">${rate}%</span>`;
     return `<div class="card${wide}"><h3>${n} <span class="small">基线：1-10轮 ${s.baseline}% / 11-20轮 ${s.baseline2}% / 21-30轮 ${s.baseline3}% · 最长间隔 ${s.max_gap} 轮</span></h3>
     <table><thead><tr><th>间隔区间(轮)</th><th class="num">样本</th><th class="num">1-10轮</th><th class="num">11-20轮</th><th class="num">21-30轮</th></tr></thead><tbody>
@@ -183,12 +223,12 @@ function render(d){
     const cls=t.startsWith('发现：')?'note':'dim';
     return `<div class="${cls}">${esc(t)}</div>`;
   }).join('')||'<div class="dim">暂无结论。</div>';
-  $('#t6w tbody').innerHTML=(s6.weekday_rows||[]).map(r=>`<tr><td>${r.weekday}</td><td class="num">${r.rounds}</td><td class="num">${r['海岛']}</td><td class="num">${r['天空']}</td><td class="num">${r['银河']}</td></tr>`).join('');
-  $('#t6 tbody').innerHTML=(s6.hour_rows||[]).map(r=>`<tr><td>${r.hour}</td><td class="num">${r.rounds}</td><td class="num">${r['海岛']}</td><td class="num">${r['天空']}</td><td class="num">${r['银河']}</td></tr>`).join('');
+  $('#t6w tbody').innerHTML=(s6.weekday_rows||[]).map(r=>`<tr><td>${r.weekday}</td><td class="num">${r.rounds}</td>${d.high.map(n=>`<td class="num">${r[n]||0}</td>`).join('')}</tr>`).join('');
+  $('#t6 tbody').innerHTML=(s6.hour_rows||[]).map(r=>`<tr><td>${r.hour}</td><td class="num">${r.rounds}</td>${d.high.map(n=>`<td class="num">${r[n]||0}</td>`).join('')}</tr>`).join('');
   // ① 高星站每日次数柱状图（两周组合筛选 + 固定今日组）
   const weeks=d.daily_high||[];
   const wsel=$('#weekSel');
-  const wcolors={'海岛':'#0ea5e9','天空':'#8b5cf6','银河':'#f59e0b'};
+  const wcolors=hc;
   if(weeks.length){
     // 所有日期映射，用于取“今日”（数据中最新一天）
     const allDays=weeks.flatMap(w=>w.days);
@@ -221,7 +261,7 @@ function render(d){
       dayHtml.max=Math.max(1,...days.flatMap(day=>d.high.map(n=>day[n]||0)),...d.high.map(n=>today[n]||0));
       $('#chart1').innerHTML=dayHtml(today,true)+days.map(day=>dayHtml(day,false)).join('');
       const tot=n=>days.reduce((s,day)=>s+(day[n]||0),0);
-      $('#weekInfo').textContent=`所选两周合计：海岛 ${tot('海岛')} · 天空 ${tot('天空')} · 银河 ${tot('银河')}（今日组固定展示，不随筛选变化）`;
+      $('#weekInfo').textContent='所选两周合计：'+d.high.map(n=>`${n} ${tot(n)}`).join(' · ')+'（今日组固定展示，不随筛选变化）';
     };
     wsel.onchange=()=>drawCombo(+wsel.value);
     drawCombo(combos.length-1);
