@@ -44,12 +44,12 @@ select{padding:5px 8px;border:1px solid var(--line);border-radius:6px;background
 footer{color:var(--muted);font-size:12px;text-align:center;margin-top:20px}
 #loading{padding:40px;text-align:center;color:var(--muted)}
 details summary{cursor:pointer;font-size:13px;color:var(--accent);margin:6px 0}
-.chart{display:flex;align-items:flex-end;gap:10px;height:180px;padding:10px 4px 0;border-bottom:1px solid var(--line);overflow-x:auto}
-.cday{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:64px;flex:1}
-.cbars{display:flex;align-items:flex-end;gap:3px;height:140px}
-.cbar{width:14px;border-radius:3px 3px 0 0;position:relative}
-.cbar span{position:absolute;top:-16px;left:50%;transform:translateX(-50%);font-size:10px;color:var(--muted)}
-.clabel{font-size:11px;color:var(--muted);white-space:nowrap}
+.chart{display:flex;align-items:flex-end;gap:5px;height:184px;padding:14px 4px 0;border-bottom:1px solid var(--line);overflow-x:auto}
+.cday{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:46px;flex:1}
+.cbars{display:flex;align-items:flex-end;gap:2px;height:140px}
+.cbar{width:11px;border-radius:3px 3px 0 0;position:relative}
+.cbar span{position:absolute;top:-15px;left:50%;transform:translateX(-50%);font-size:9px;color:var(--muted)}
+.clabel{font-size:10px;color:var(--muted);white-space:nowrap}
 .legend{display:flex;gap:14px;font-size:12px;color:var(--muted);margin:8px 0}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px}
 </style>
@@ -177,29 +177,46 @@ function render(d){
   }).join('')||'<div class="dim">暂无结论。</div>';
   $('#t6w tbody').innerHTML=(s6.weekday_rows||[]).map(r=>`<tr><td>${r.weekday}</td><td class="num">${r.rounds}</td><td class="num">${r['海岛']}</td><td class="num">${r['天空']}</td><td class="num">${r['银河']}</td></tr>`).join('');
   $('#t6 tbody').innerHTML=(s6.hour_rows||[]).map(r=>`<tr><td>${r.hour}</td><td class="num">${r.rounds}</td><td class="num">${r['海岛']}</td><td class="num">${r['天空']}</td><td class="num">${r['银河']}</td></tr>`).join('');
-  // ① 高星站每日次数柱状图（按周筛选）
+  // ① 高星站每日次数柱状图（两周组合筛选 + 固定今日组）
   const weeks=d.daily_high||[];
   const wsel=$('#weekSel');
   const wcolors={'海岛':'#0ea5e9','天空':'#8b5cf6','银河':'#f59e0b'};
   if(weeks.length){
-    wsel.innerHTML=weeks.map((w,i)=>`<option value="${i}"${i===weeks.length-1?' selected':''}>${w.week}（${w.days[0].date.slice(5)} ~ ${w.days[w.days.length-1].date.slice(5)}）</option>`).join('');
-    const drawWeek=idx=>{
-      const w=weeks[idx];
-      const max=Math.max(1,...w.days.flatMap(day=>d.high.map(n=>day[n]||0)));
-      $('#chart1').innerHTML=w.days.map(day=>{
-        const bars=d.high.map(n=>{
-          const v=day[n]||0;
-          const h=Math.max(2,Math.round(140*v/max));
-          return `<div class="cbar" style="height:${h}px;background:${wcolors[n]}" title="${n} ${v}次"><span>${v}</span></div>`;
-        }).join('');
-        const wd=['日','一','二','三','四','五','六'][new Date(day.date+'T00:00:00').getDay()];
-        return `<div class="cday"><div class="cbars">${bars}</div><div class="clabel">${day.date.slice(5)} 周${wd}</div></div>`;
+    // 所有日期映射，用于取“今日”（数据中最新一天）
+    const allDays=weeks.flatMap(w=>w.days);
+    const today=allDays[allDays.length-1];
+    // 两周组合选项：idx 为组合中第二周的下标（首周时只有一周）
+    const combos=[];
+    for(let i=0;i<weeks.length;i++){
+      const ws=i>0?[weeks[i-1],weeks[i]]:[weeks[i]];
+      combos.push(ws);
+    }
+    wsel.innerHTML=combos.map((ws,i)=>{
+      const days=ws.flatMap(w=>w.days);
+      const label=ws.map(w=>w.week).join(' + ');
+      return `<option value="${i}"${i===combos.length-1?' selected':''}>${label}（${days[0].date.slice(5)} ~ ${days[days.length-1].date.slice(5)}）</option>`;
+    }).join('');
+    const dayHtml=(day,isToday)=>{
+      const bars=d.high.map(n=>{
+        const v=day[n]||0;
+        const h=Math.max(2,Math.round(140*v/dayHtml.max));
+        return `<div class="cbar" style="height:${h}px;background:${wcolors[n]}" title="${n} ${v}次"><span>${v}</span></div>`;
       }).join('');
-      const tot=n=>w.days.reduce((s,day)=>s+(day[n]||0),0);
-      $('#weekInfo').textContent=`本周合计：海岛 ${tot('海岛')} · 天空 ${tot('天空')} · 银河 ${tot('银河')}`;
+      const wd=['日','一','二','三','四','五','六'][new Date(day.date+'T00:00:00').getDay()];
+      const label=isToday?`今日 ${day.date.slice(5)}`:`${day.date.slice(5)} 周${wd}`;
+      const style=isToday?' style="border-right:2px dashed var(--line);padding-right:10px;margin-right:4px"':'';
+      return `<div class="cday"${style}><div class="cbars">${bars}</div><div class="clabel"${isToday?' style="color:var(--accent);font-weight:700"':''}>${label}</div></div>`;
     };
-    wsel.onchange=()=>drawWeek(+wsel.value);
-    drawWeek(weeks.length-1);
+    const drawCombo=idx=>{
+      const ws=combos[idx];
+      const days=ws.flatMap(w=>w.days);
+      dayHtml.max=Math.max(1,...days.flatMap(day=>d.high.map(n=>day[n]||0)),...d.high.map(n=>today[n]||0));
+      $('#chart1').innerHTML=dayHtml(today,true)+days.map(day=>dayHtml(day,false)).join('');
+      const tot=n=>days.reduce((s,day)=>s+(day[n]||0),0);
+      $('#weekInfo').textContent=`所选两周合计：海岛 ${tot('海岛')} · 天空 ${tot('天空')} · 银河 ${tot('银河')}（今日组固定展示，不随筛选变化）`;
+    };
+    wsel.onchange=()=>drawCombo(+wsel.value);
+    drawCombo(combos.length-1);
   }
   // 完整性
   $('#comp').innerHTML=c.missing_total===0
