@@ -146,12 +146,12 @@ def collect(backfill=False):
         date = rt[:10]
         row = {
             "session_id": sid,
-            "hit_station": rec.get("hit_station", ""),
-            "station_name": rec.get("station_name", ""),
-            "star": rec.get("star", ""),
-            "official_prob": rec.get("official_prob", ""),
+            "hit_station": str(rec.get("hit_station", "")),
+            "station_name": str(rec.get("station_name", "")),
+            "star": str(rec.get("star", "")),
+            "official_prob": str(rec.get("official_prob", "")),
             "result_time": rt,
-            "corrected": 1 if rec.get("corrected") else 0,
+            "corrected": "1" if rec.get("corrected") else "0",
         }
         day = store.setdefault(date, {})
         old = day.get(sid)
