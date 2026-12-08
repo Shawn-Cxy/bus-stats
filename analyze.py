@@ -216,28 +216,54 @@ def stat3(rounds, idx):
     return out
 
 
+def _sum_band_stat(tuples, bands):
+    """tuples: [(前置间隔之和, next_gap)]；按互不重叠区间统计 10 轮内再现。"""
+    n_all = len(tuples)
+    baseline = (sum(1 for _, ng in tuples if ng <= 10) / n_all) if n_all else 0
+    max_sum = max((s for s, _ in tuples), default=0)
+    rows = []
+    for lo, hi in bands:
+        if lo > max_sum:
+            continue
+        sample = [ng for s, ng in tuples
+                  if s >= lo and (hi is None or s <= hi)]
+        n = len(sample)
+        hit = sum(1 for ng in sample if ng <= 10)
+        label = f"{lo}-{hi}" if hi is not None else f"{lo}+"
+        rows.append({"band": label, "lo": lo, "hi": hi, "n": n, "hit": hit,
+                     "rate": round(hit / n * 100, 1) if n else 0})
+    return {"rows": rows, "baseline": round(baseline * 100, 1),
+            "events": n_all}
+
+
 def stat3b(rounds, idx):
-    """连续两次长间隔后再现：某次出现之前的两次间隔均 ≥L 轮时，
-    统计其下一次出现落在 1-10 轮内的次数与比例。
-    仅统计已有下一次出现的事件；L 取多个门槛，各门槛间样本有包含关系。"""
+    """连续两次间隔求和后再现：某次出现之前的两次间隔之和落在
+    互不重叠区间时，统计其下一次出现落在 1-10 轮内的次数与比例。
+    仅统计已有下一次出现的事件。"""
+    bands = [(60, 99), (100, 149), (150, 199), (200, 249), (250, 299),
+             (300, 399), (400, 499), (500, None)]
     out = {}
-    levels = [30, 50, 80, 100, 150, 200]
     for name in HIGH:
         pos = idx.get(name, [])
-        triples = []  # (gap1, gap2, next_gap)
-        for a, b, c, d in zip(pos, pos[1:], pos[2:], pos[3:]):
-            triples.append((b - a, c - b, d - c))
-        n_all = len(triples)
-        baseline = (sum(1 for _, _, ng in triples if ng <= 10) / n_all) if n_all else 0
-        rows = []
-        for L in levels:
-            sample = [ng for g1, g2, ng in triples if g1 >= L and g2 >= L]
-            n = len(sample)
-            hit = sum(1 for ng in sample if ng <= 10)
-            rows.append({"level": L, "n": n, "hit": hit,
-                         "rate": round(hit / n * 100, 1) if n else 0})
-        out[name] = {"rows": rows, "baseline": round(baseline * 100, 1),
-                     "triples": n_all}
+        tuples = [((b - a) + (c - b), d - c)
+                  for a, b, c, d in zip(pos, pos[1:], pos[2:], pos[3:])]
+        out[name] = _sum_band_stat(tuples, bands)
+    return out
+
+
+def stat3c(rounds, idx):
+    """连续三次间隔求和后再现：某次出现之前的三次间隔之和落在
+    互不重叠区间时，统计其下一次出现落在 1-10 轮内的次数与比例。
+    仅统计已有下一次出现的事件。"""
+    bands = [(90, 149), (150, 199), (200, 249), (250, 299), (300, 399),
+             (400, 499), (500, 599), (600, 699), (700, None)]
+    out = {}
+    for name in HIGH:
+        pos = idx.get(name, [])
+        tuples = [((b - a) + (c - b) + (d - c), e - d)
+                  for a, b, c, d, e in
+                  zip(pos, pos[1:], pos[2:], pos[3:], pos[4:])]
+        out[name] = _sum_band_stat(tuples, bands)
     return out
 
 
@@ -852,6 +878,7 @@ def analyze_game(game):
         "stat2": stat2(rounds, idx),
         "stat3": stat3(rounds, idx),
         "stat3b": stat3b(rounds, idx),
+        "stat3c": stat3c(rounds, idx),
         "stat4": stat4(rounds, idx),
         "stat6": stat6(rounds),
     }
