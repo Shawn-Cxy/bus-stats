@@ -105,3 +105,83 @@ for name in analyze.HIGH:
             kk = "连续2次长间隔" if k == 2 else "单次长间隔"
             print(f"[{kk} ≥{T}] " + " | ".join(line))
 print("\n注：* 表示≥2次比例显著高于独立随机模型(p<0.01)，但事件间可能相关，仅供参考。")
+
+# ================= 状态视角：正处在长间隔中（尚未再现） =================
+# 条件：截至第 i 轮，已 G 轮未出现该站（G>=T），且最近 k 次已完成间隔均 >=L。
+# 统计接下来 W 轮内的出现次数，与"任意时刻"的无条件基线对比。
+# 每轮都算一个样本（重叠窗口），比例仍无偏，但样本相关，显著性仅供参考。
+print("\n================ 状态视角（当前处于低概率期） ================")
+WS2 = [10, 30, 50]
+CONDS = [  # (T: 已等待轮数下限, L: 历史间隔下限, k: 最近几次间隔)
+    (100, 0, 0), (120, 150, 1), (120, 200, 1), (120, 100, 2),
+    (150, 100, 2), (200, 100, 2),
+]
+for name in analyze.HIGH:
+    pos = idx.get(name, [])
+    pos_set = set(pos)
+    p = len(pos) / N
+    gaps_done = []  # (完成轮位置, 间隔)
+    gi = 1
+    print(f"\n===== {name} =====")
+    # 无条件基线：任意时刻后 W 轮内出现次数
+    base2 = {}
+    for W in WS2:
+        cnts = [sum(1 for q in pos if i < q <= i + W) for i in range(0, N - W)]
+        n = len(cnts)
+        base2[W] = (sum(cnts) / n,
+                    sum(1 for c in cnts if c >= 1) / n,
+                    sum(1 for c in cnts if c >= 2) / n)
+    print("任意时刻基线: " + " | ".join(
+        f"W={W}: 均值{base2[W][0]:.2f} ≥1:{base2[W][1]*100:.0f}% ≥2:{base2[W][2]*100:.0f}%"
+        for W in WS2))
+    import bisect
+    for T, L, k in CONDS:
+        samples = {W: [] for W in WS2}
+        episodes = 0
+        prev_match = False
+        j = 0  # pos 指针：pos[j] 是上一次出现
+        for i in range(120, N):
+            while j + 1 < len(pos) and pos[j + 1] <= i:
+                j += 1
+            match = False
+            if pos[j] <= i:
+                G = i - pos[j]
+                if G >= T:
+                    if k == 0:
+                        match = True
+                    elif j >= k:
+                        hist = [pos[t] - pos[t - 1]
+                                for t in range(j - k + 1, j + 1)]
+                        match = all(g >= L for g in hist)
+            if match and not prev_match:
+                episodes += 1
+            prev_match = match
+            if not match:
+                continue
+            for W in WS2:
+                if i + W > N - 1:
+                    continue
+                lo = bisect.bisect_right(pos, i)
+                hi = bisect.bisect_right(pos, i + W)
+                samples[W].append(hi - lo)
+        label = f"已等待≥{T}" + (f" 且最近{k}次间隔均≥{L}" if k else "")
+        parts = []
+        for W in WS2:
+            cnts = samples[W]
+            n = len(cnts)
+            if n < 60:
+                parts.append(f"W={W}: n={n}(轮样本不足)")
+                continue
+            mean = sum(cnts) / n
+            ge1 = sum(1 for c in cnts if c >= 1) / n
+            ge2 = sum(1 for c in cnts if c >= 2) / n
+            parts.append(
+                f"W={W}: n={n}轮 均值{mean:.2f}(基线{base2[W][0]:.2f}) "
+                f"≥1:{ge1*100:.0f}%(基线{base2[W][1]*100:.0f}%) "
+                f"≥2:{ge2*100:.0f}%(基线{base2[W][2]*100:.0f}%)")
+        print(f"[{label}] 独立干旱期≈{episodes}段 | " + " | ".join(parts))
+    # 当前状态
+    last = pos[-1]
+    G = (N - 1) - last
+    hist = [pos[t] - pos[t - 1] for t in range(max(1, len(pos) - 4), len(pos))]
+    print(f"当前: 距上次出现已 {G} 轮，最近4次完成间隔 {hist}")
