@@ -38,8 +38,7 @@ select{padding:5px 8px;border:1px solid var(--line);border-radius:6px;background
 .card th,.card td{white-space:normal;word-break:keep-all;overflow-wrap:break-word;padding:6px 5px}
 .card.wide{grid-column:1/-1}
 .card.wide table{table-layout:auto}
-#cards3{grid-template-columns:1fr}
-#cards3 .card table{table-layout:auto}
+
 .card h3{font-size:14px;margin-bottom:6px}
 .small{font-size:12px;color:var(--muted)}
 .rec{border-bottom:1px dashed var(--line);padding:6px 0;font-size:12px}
@@ -103,19 +102,25 @@ details summary{cursor:pointer;font-size:13px;color:var(--accent);margin:6px 0}
 
   <section>
     <h2>③ 长间隔后再现 → 短期再现比例</h2>
-    <div class="sub">前置间隔按互不重叠的区间分组（如 30-49、50-79…，各区样本互不包含），统计该区间后再现时，下一次出现落在 1-10 / 11-20 / 21-30 轮内的比例。只统计已有下一次出现的事件（最后一次出现不计入）。这是历史事实统计，不是预测。</div>
+    <div class="sub">前置间隔按互不重叠的区间分组（如 30-40、41-50…，各区样本互不包含），统计该区间后再现时，下一次出现落在 1-10 / 11-20 轮内的比例。只统计已有下一次出现的事件（最后一次出现不计入）。这是历史事实统计，不是预测。</div>
     <div id="hints3"></div>
     <div class="grid3" id="cards3"></div>
   </section>
 
   <section>
-    <h2>④ 高星站前置固定搭配分析</h2>
+    <h2>④ 连续两次长间隔后 → 10 轮内再现</h2>
+    <div class="sub">当某高星站连续两次的间隔都达到门槛轮数（如连续两次都 ≥100 轮）后再次出现时，统计下一次出现落在 10 轮内的次数与比例。各门槛之间样本有包含关系（≥150 的事件也计入 ≥100）。只统计已有下一次出现的事件。历史事实统计，不是预测。</div>
+    <div class="grid3" id="cards3b"></div>
+  </section>
+
+  <section>
+    <h2>⑤ 高星站前置固定搭配分析</h2>
     <div class="sub" id="sub4">扫描全部历史数据，寻找“某组站点连续出现后，下一轮大概率是高星站”的固定搭配。仅列出通过显著性检验的搭配，文字呈现；前置窗口明细在本地保留 7 天供复核。</div>
     <div id="concl4"></div>
   </section>
 
   <section>
-    <h2>⑤ 每天固定时刻的高星站倾向</h2>
+    <h2>⑥ 每天固定时刻的高星站倾向</h2>
     <div class="sub" id="sub5">把每天 1440 轮按北京时间对齐，从精确分钟、10 分钟窗口、小时段、星期几、星期几×小时段五个维度检验高星站是否偏多。已做多重比较校正排除偶然。基于实际数据，不是预测。</div>
     <div id="concl6"></div>
     <details><summary>星期分布表（各星期几高星站出现次数）</summary><table id="t6w"><thead id="t6whead"></thead><tbody></tbody></table></details>
@@ -208,9 +213,18 @@ function render(d){
   $('#cards3').innerHTML=d.high.map(n=>{
     const s=d.stat3[n];
     const cell=(hit,rate)=>`${hit}次<br><span class="small">${rate}%</span>`;
-    return `<div class="card"><h3>${n} <span class="small">基线：1-10轮 ${s.baseline}% / 11-20轮 ${s.baseline2}% / 21-30轮 ${s.baseline3}% · 最长间隔 ${s.max_gap} 轮</span></h3>
-    <table><thead><tr><th>间隔区间(轮)</th><th class="num">样本</th><th class="num">1-10轮</th><th class="num">11-20轮</th><th class="num">21-30轮</th></tr></thead><tbody>
-    ${s.rows.map(r=>`<tr><td>${r.band}</td><td class="num">${r.n}</td><td class="num">${r.n?cell(r.hit,r.rate):'—'}</td><td class="num">${r.n?cell(r.hit2||0,r.rate2||0):'—'}</td><td class="num">${r.n?cell(r.hit3||0,r.rate3||0):'—'}</td></tr>`).join('')||'<tr><td colspan="5" class="small">样本不足</td></tr>'}
+    return `<div class="card"><h3>${n} <span class="small">基线：1-10轮 ${s.baseline}% / 11-20轮 ${s.baseline2}% · 最长间隔 ${s.max_gap} 轮</span></h3>
+    <table><thead><tr><th>间隔区间(轮)</th><th class="num">样本</th><th class="num">1-10轮</th><th class="num">11-20轮</th></tr></thead><tbody>
+    ${s.rows.map(r=>`<tr><td>${r.band}</td><td class="num">${r.n}</td><td class="num">${r.n?cell(r.hit,r.rate):'—'}</td><td class="num">${r.n?cell(r.hit2||0,r.rate2||0):'—'}</td></tr>`).join('')||'<tr><td colspan="4" class="small">样本不足</td></tr>'}
+    </tbody></table></div>`;}).join('');
+  // ④ 连续两次长间隔后 10 轮内再现
+  const s3b=d.stat3b||{};
+  $('#cards3b').innerHTML=d.high.map(n=>{
+    const s=s3b[n];
+    if(!s)return '';
+    return `<div class="card"><h3>${n} <span class="small">基线：任意事件 10 轮内再现 ${s.baseline}% · ${s.triples} 个连续三间隔样本</span></h3>
+    <table><thead><tr><th>连续两次间隔均≥</th><th class="num">样本</th><th class="num">10轮内再现</th></tr></thead><tbody>
+    ${s.rows.map(r=>`<tr><td>${r.level} 轮</td><td class="num">${r.n}</td><td class="num">${r.n?`${r.hit}次<br><span class="small">${r.rate}%</span>`:'—'}</td></tr>`).join('')}
     </tbody></table></div>`;}).join('');
   // ④ 固定搭配文字结论
   const k=d.stat4.conclusions;

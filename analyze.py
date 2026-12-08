@@ -154,7 +154,7 @@ def stat2(rounds, idx):
 
 def stat3(rounds, idx):
     """长间隔后再现：前置间隔按互不重叠区间分组，统计再现落在
-    1-10 / 11-20 / 21-30 轮内的比例。仅统计已有下一次出现的事件。"""
+    1-10 / 11-20 轮内的比例。仅统计已有下一次出现的事件。"""
     out = {}
     # 区间边界：[lo, hi]，hi=None 表示开放区间
     bands = [(30, 40), (41, 50), (51, 60), (61, 70), (71, 80),
@@ -171,7 +171,6 @@ def stat3(rounds, idx):
         n_all = len(pairs)
         baseline = (sum(1 for _, ng in pairs if ng <= 10) / n_all) if n_all else 0
         baseline2 = (sum(1 for _, ng in pairs if 10 < ng <= 20) / n_all) if n_all else 0
-        baseline3 = (sum(1 for _, ng in pairs if 20 < ng <= 30) / n_all) if n_all else 0
         max_gap = max((pg for pg, _ in pairs), default=0)
         rows = []
         findings = []
@@ -183,12 +182,10 @@ def stat3(rounds, idx):
             n = len(sample)
             hit = sum(1 for ng in sample if ng <= 10)
             hit2 = sum(1 for ng in sample if 10 < ng <= 20)
-            hit3 = sum(1 for ng in sample if 20 < ng <= 30)
             label = f"{lo}-{hi}" if hi is not None else f"{lo}+"
             row = {"band": label, "lo": lo, "hi": hi, "n": n,
                    "hit": hit, "rate": round(hit / n * 100, 1) if n else 0,
-                   "hit2": hit2, "rate2": round(hit2 / n * 100, 1) if n else 0,
-                   "hit3": hit3, "rate3": round(hit3 / n * 100, 1) if n else 0}
+                   "hit2": hit2, "rate2": round(hit2 / n * 100, 1) if n else 0}
             rows.append(row)
             if n >= 8 and baseline > 0 and hit / n >= 0.5 and hit / n >= 1.8 * baseline:
                 findings.append({
@@ -215,8 +212,32 @@ def stat3(rounds, idx):
         out[name] = {"rows": rows, "findings": findings, "merged": merged,
                      "baseline": round(baseline * 100, 1),
                      "baseline2": round(baseline2 * 100, 1),
-                     "baseline3": round(baseline3 * 100, 1),
                      "pairs": n_all, "max_gap": max_gap}
+    return out
+
+
+def stat3b(rounds, idx):
+    """连续两次长间隔后再现：某次出现之前的两次间隔均 ≥L 轮时，
+    统计其下一次出现落在 1-10 轮内的次数与比例。
+    仅统计已有下一次出现的事件；L 取多个门槛，各门槛间样本有包含关系。"""
+    out = {}
+    levels = [30, 50, 80, 100, 150, 200]
+    for name in HIGH:
+        pos = idx.get(name, [])
+        triples = []  # (gap1, gap2, next_gap)
+        for a, b, c, d in zip(pos, pos[1:], pos[2:], pos[3:]):
+            triples.append((b - a, c - b, d - c))
+        n_all = len(triples)
+        baseline = (sum(1 for _, _, ng in triples if ng <= 10) / n_all) if n_all else 0
+        rows = []
+        for L in levels:
+            sample = [ng for g1, g2, ng in triples if g1 >= L and g2 >= L]
+            n = len(sample)
+            hit = sum(1 for ng in sample if ng <= 10)
+            rows.append({"level": L, "n": n, "hit": hit,
+                         "rate": round(hit / n * 100, 1) if n else 0})
+        out[name] = {"rows": rows, "baseline": round(baseline * 100, 1),
+                     "triples": n_all}
     return out
 
 
@@ -830,6 +851,7 @@ def analyze_game(game):
         "daily_high": daily_high(rounds),
         "stat2": stat2(rounds, idx),
         "stat3": stat3(rounds, idx),
+        "stat3b": stat3b(rounds, idx),
         "stat4": stat4(rounds, idx),
         "stat6": stat6(rounds),
     }
