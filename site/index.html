@@ -38,6 +38,8 @@ select{padding:5px 8px;border:1px solid var(--line);border-radius:6px;background
 .card th,.card td{white-space:normal;word-break:keep-all;overflow-wrap:break-word;padding:6px 5px}
 .card.wide{grid-column:1/-1}
 .card.wide table{table-layout:auto}
+#cards3{grid-template-columns:1fr}
+#cards3 .card table{table-layout:auto}
 .card h3{font-size:14px;margin-bottom:6px}
 .small{font-size:12px;color:var(--muted)}
 .rec{border-bottom:1px dashed var(--line);padding:6px 0;font-size:12px}
@@ -205,9 +207,8 @@ function render(d){
   $('#hints3').innerHTML=hints3||'<div class="dim">当前数据下，未发现任何区间满足“10 轮内再现比例 ≥ 50% 且达到基线 1.8 倍（样本 ≥ 8）”的规律。下表为各区间的实际统计。</div>';
   $('#cards3').innerHTML=d.high.map(n=>{
     const s=d.stat3[n];
-    const wide=n===d.high[d.high.length-1]?' wide':'';
     const cell=(hit,rate)=>`${hit}次<br><span class="small">${rate}%</span>`;
-    return `<div class="card${wide}"><h3>${n} <span class="small">基线：1-10轮 ${s.baseline}% / 11-20轮 ${s.baseline2}% / 21-30轮 ${s.baseline3}% · 最长间隔 ${s.max_gap} 轮</span></h3>
+    return `<div class="card"><h3>${n} <span class="small">基线：1-10轮 ${s.baseline}% / 11-20轮 ${s.baseline2}% / 21-30轮 ${s.baseline3}% · 最长间隔 ${s.max_gap} 轮</span></h3>
     <table><thead><tr><th>间隔区间(轮)</th><th class="num">样本</th><th class="num">1-10轮</th><th class="num">11-20轮</th><th class="num">21-30轮</th></tr></thead><tbody>
     ${s.rows.map(r=>`<tr><td>${r.band}</td><td class="num">${r.n}</td><td class="num">${r.n?cell(r.hit,r.rate):'—'}</td><td class="num">${r.n?cell(r.hit2||0,r.rate2||0):'—'}</td><td class="num">${r.n?cell(r.hit3||0,r.rate3||0):'—'}</td></tr>`).join('')||'<tr><td colspan="5" class="small">样本不足</td></tr>'}
     </tbody></table></div>`;}).join('');

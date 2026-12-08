@@ -128,8 +128,8 @@ def main():
     env["GCM_INTERACTIVE"] = "never"
 
     run([git, "add", "data", "site", ".gitignore", "README.md",
-         "collector.py", "analyze.py", "run_update.py", "netfix.py",
-         "auth_server.py", ".github"], env=env, check=False)
+         "collector.py", "analyze.py", "analyze_cluster.py", "run_update.py",
+         "netfix.py", "auth_server.py", ".github"], env=env, check=False)
     diff = subprocess.run([git, "diff", "--cached", "--quiet"], cwd=ROOT,
                           capture_output=True, **_popen_kwargs())
     if diff.returncode == 0:
@@ -149,7 +149,8 @@ def main():
         else:
             data_files = [f for f in files
                           if f.startswith("data/rounds/")
-                          or f == "site/data.json"]
+                          or f.startswith("data/xingqiong/")
+                          or f in ("site/data.json", "site/xingqiong.json")]
             other = [f for f in files if f not in data_files]
             if other:
                 print(f"非数据文件冲突，放弃合并等待人工处理: {other}")
