@@ -156,13 +156,8 @@ def stat3(rounds, idx):
     """长间隔后再现：前置间隔按互不重叠区间分组，统计再现落在
     1-10 / 11-20 轮内的比例。仅统计已有下一次出现的事件。"""
     out = {}
-    # 区间边界：[lo, hi]，hi=None 表示开放区间
-    bands = [(30, 40), (41, 50), (51, 60), (61, 70), (71, 80),
-             (81, 90), (91, 100), (101, 110), (111, 120), (121, 130),
-             (131, 140), (141, 150), (151, 160), (161, 170), (171, 180),
-             (181, 190), (191, 200), (201, 210), (211, 220), (221, 230),
-             (231, 240), (241, 250), (251, 260), (261, 270), (271, 280),
-             (281, 290), (291, 300), (301, 350), (351, 400), (401, None)]
+    # 全部按 10 轮分档（30-40、41-50…），上界随数据自动扩展；
+    # 无样本的区间不生成行，未来出现对应间隔时自动增加。
     for name in HIGH:
         pos = idx.get(name, [])
         pairs = []  # (prev_gap, next_gap)
@@ -172,17 +167,17 @@ def stat3(rounds, idx):
         baseline = (sum(1 for _, ng in pairs if ng <= 10) / n_all) if n_all else 0
         baseline2 = (sum(1 for _, ng in pairs if 10 < ng <= 20) / n_all) if n_all else 0
         max_gap = max((pg for pg, _ in pairs), default=0)
+        bands = [(lo, lo + 10) for lo in range(30, max(max_gap, 29) + 1, 10)]
         rows = []
         findings = []
         for lo, hi in bands:
-            if lo > max_gap:
-                continue
-            sample = [ng for pg, ng in pairs
-                      if pg >= lo and (hi is None or pg <= hi)]
+            sample = [ng for pg, ng in pairs if lo <= pg <= hi]
             n = len(sample)
+            if n == 0:
+                continue  # 未出现过的区间不显示，未来有数据自动增加
             hit = sum(1 for ng in sample if ng <= 10)
             hit2 = sum(1 for ng in sample if 10 < ng <= 20)
-            label = f"{lo}-{hi}" if hi is not None else f"{lo}+"
+            label = f"{lo}-{hi}"
             row = {"band": label, "lo": lo, "hi": hi, "n": n,
                    "hit": hit, "rate": round(hit / n * 100, 1) if n else 0,
                    "hit2": hit2, "rate2": round(hit2 / n * 100, 1) if n else 0}
@@ -193,11 +188,10 @@ def stat3(rounds, idx):
                     "rate": row["rate"],
                     "baseline": round(baseline * 100, 1),
                 })
-        # 单区间样本不足时，从每个起点向后合并（补充视角，明确标注）
+        # 单区间样本不足时，从每个有样本的区间起点向后合并（补充视角，明确标注）
         merged = []
-        for lo, _ in bands:
-            if lo > max_gap:
-                continue
+        for r in rows:
+            lo = r["lo"]
             sample = [ng for pg, ng in pairs if pg >= lo]
             n = len(sample)
             if n < 8:
@@ -220,6 +214,7 @@ def _sum_band_stat(tuples, bands):
     """tuples: [(前置间隔之和, next_gap)]；按互不重叠区间统计 10 轮内再现。"""
     n_all = len(tuples)
     baseline = (sum(1 for _, ng in tuples if ng <= 10) / n_all) if n_all else 0
+    baseline2 = (sum(1 for _, ng in tuples if 10 < ng <= 20) / n_all) if n_all else 0
     max_sum = max((s for s, _ in tuples), default=0)
     rows = []
     for lo, hi in bands:
@@ -229,11 +224,13 @@ def _sum_band_stat(tuples, bands):
                   if s >= lo and (hi is None or s <= hi)]
         n = len(sample)
         hit = sum(1 for ng in sample if ng <= 10)
+        hit2 = sum(1 for ng in sample if 10 < ng <= 20)
         label = f"{lo}-{hi}" if hi is not None else f"{lo}+"
         rows.append({"band": label, "lo": lo, "hi": hi, "n": n, "hit": hit,
-                     "rate": round(hit / n * 100, 1) if n else 0})
+                     "rate": round(hit / n * 100, 1) if n else 0,
+                     "hit2": hit2, "rate2": round(hit2 / n * 100, 1) if n else 0})
     return {"rows": rows, "baseline": round(baseline * 100, 1),
-            "events": n_all}
+            "baseline2": round(baseline2 * 100, 1), "events": n_all}
 
 
 def stat3b(rounds, idx):

@@ -102,14 +102,14 @@ details summary{cursor:pointer;font-size:13px;color:var(--accent);margin:6px 0}
 
   <section>
     <h2>③ 长间隔后再现 → 短期再现比例</h2>
-    <div class="sub">前置间隔按互不重叠的区间分组（如 30-40、41-50…，各区样本互不包含），统计该区间后再现时，下一次出现落在 1-10 / 11-20 轮内的比例。只统计已有下一次出现的事件（最后一次出现不计入）。这是历史事实统计，不是预测。</div>
+    <div class="sub">前置间隔全部按 10 轮分档（30-40、41-50…），各区样本互不包含；尚无样本的区间不显示，未来出现对应间隔时自动增加。统计该区间后再现时，下一次出现落在 1-10 / 11-20 轮内的比例。只统计已有下一次出现的事件（最后一次出现不计入）。这是历史事实统计，不是预测。</div>
     <div id="hints3"></div>
     <div class="grid3" id="cards3"></div>
   </section>
 
   <section>
     <h2>④ 连续两次间隔之和 → 10 轮内再现</h2>
-    <div class="sub">把某高星站连续两次的间隔数相加（如 140+240=380），按互不重叠的区间分组，统计该次出现后下一次落在 10 轮内的次数与比例。各区样本互不包含。只统计已有下一次出现的事件。历史事实统计，不是预测。</div>
+    <div class="sub">把某高星站连续两次的间隔数相加（如 140+240=380），按互不重叠的区间分组，统计该次出现后下一次落在 1-10 / 11-20 轮内的次数与比例。各区样本互不包含。只统计已有下一次出现的事件。历史事实统计，不是预测。</div>
     <div class="grid3" id="cards3b"></div>
   </section>
 
@@ -224,15 +224,17 @@ function render(d){
     ${s.rows.map(r=>`<tr><td>${r.band}</td><td class="num">${r.n}</td><td class="num">${r.n?cell(r.hit,r.rate):'—'}</td><td class="num">${r.n?cell(r.hit2||0,r.rate2||0):'—'}</td></tr>`).join('')||'<tr><td colspan="4" class="small">样本不足</td></tr>'}
     </tbody></table></div>`;}).join('');
   // ④⑤ 连续两次/三次间隔之和 → 10 轮内再现（互不重叠区间）
-  const sumCards=(obj)=>d.high.map(n=>{
+  const sumCards=(obj,with2)=>d.high.map(n=>{
     const s=(obj||{})[n];
     if(!s)return '';
-    return `<div class="card"><h3>${n} <span class="small">基线：任意事件 10 轮内再现 ${s.baseline}% · ${s.events} 个事件</span></h3>
-    <table><thead><tr><th>间隔之和(轮)</th><th class="num">样本</th><th class="num">10轮内再现</th></tr></thead><tbody>
-    ${s.rows.map(r=>`<tr><td>${r.band}</td><td class="num">${r.n}</td><td class="num">${r.n?`${r.hit}次<br><span class="small">${r.rate}%</span>`:'—'}</td></tr>`).join('')||'<tr><td colspan="3" class="small">样本不足</td></tr>'}
+    const base2=with2?` / 11-20轮 ${s.baseline2||0}%`:'';
+    const th2=with2?'<th class="num">11-20轮</th>':'';
+    return `<div class="card"><h3>${n} <span class="small">基线：任意事件 10 轮内再现 ${s.baseline}%${base2} · ${s.events} 个事件</span></h3>
+    <table><thead><tr><th>间隔之和(轮)</th><th class="num">样本</th><th class="num">10轮内再现</th>${th2}</tr></thead><tbody>
+    ${s.rows.map(r=>`<tr><td>${r.band}</td><td class="num">${r.n}</td><td class="num">${r.n?`${r.hit}次<br><span class="small">${r.rate}%</span>`:'—'}</td>${with2?`<td class="num">${r.n?`${r.hit2||0}次<br><span class="small">${r.rate2||0}%</span>`:'—'}</td>`:''}</tr>`).join('')||`<tr><td colspan="${with2?4:3}" class="small">样本不足</td></tr>`}
     </tbody></table></div>`;}).join('');
-  $('#cards3b').innerHTML=sumCards(d.stat3b);
-  $('#cards3c').innerHTML=sumCards(d.stat3c);
+  $('#cards3b').innerHTML=sumCards(d.stat3b,true);
+  $('#cards3c').innerHTML=sumCards(d.stat3c,false);
   // ④ 固定搭配文字结论
   const k=d.stat4.conclusions;
   $('#concl4').innerHTML=(k.texts||[]).map(t=>{
