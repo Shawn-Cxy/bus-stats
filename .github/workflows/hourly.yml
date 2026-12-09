@@ -1,7 +1,7 @@
 name: Hourly Collect
 on:
   schedule:
-    - cron: "7 * * * *"   # 每小时第7分钟（UTC，分钟数避开整点高峰）
+    - cron: "7,27,47 * * * *"   # 每20分钟（避开整点高峰；平台调度可能延迟，仅作兜底）
   workflow_dispatch:
 permissions:
   contents: write
@@ -20,6 +20,8 @@ jobs:
           python-version: "3.12"
       - name: Collect rounds
         run: python collector.py || true
+      - name: Collect alt source (xingqiong gap fill)
+        run: python collector_alt.py || true
       - name: Analyze
         run: python analyze.py
       - name: Commit and push

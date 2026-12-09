@@ -101,6 +101,7 @@ def run(cmd, env=None, check=True):
 def main():
     # 双游戏：单个游戏接口失败不阻塞另一个游戏的更新
     run([sys.executable, os.path.join(ROOT, "collector.py")], check=False)
+    run([sys.executable, os.path.join(ROOT, "collector_alt.py")], check=False)
     run([sys.executable, os.path.join(ROOT, "analyze.py")], check=False)
 
     git = find_git()
@@ -128,7 +129,8 @@ def main():
     env["GCM_INTERACTIVE"] = "never"
 
     run([git, "add", "data", "site", ".gitignore", "README.md",
-         "collector.py", "analyze.py", "analyze_cluster.py", "run_update.py",
+         "collector.py", "collector_alt.py", "analyze.py",
+         "analyze_cluster.py", "run_update.py",
          "netfix.py", "auth_server.py", ".github"], env=env, check=False)
     diff = subprocess.run([git, "diff", "--cached", "--quiet"], cwd=ROOT,
                           capture_output=True, **_popen_kwargs())

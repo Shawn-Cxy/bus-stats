@@ -120,13 +120,19 @@ details summary{cursor:pointer;font-size:13px;color:var(--accent);margin:6px 0}
   </section>
 
   <section>
-    <h2>⑥ 高星站前置固定搭配分析</h2>
+    <h2>⑥ 长旱期另两站短期出现</h2>
+    <div class="sub" id="sub3d">某高星站连续未出现达到一定轮数时，另外两个高星站在此后 1-5 / 6-10 轮内是否出现、出现的是谁。干旱期按最终连续未出现轮数分档（10 轮一档，互不重叠，无样本的档不显示）；观察时点为干旱刚达到档位下限的那轮，只统计其后窗口已走完的事件。历史事实统计，不是预测。</div>
+    <div class="grid3" id="cards3d"></div>
+  </section>
+
+  <section>
+    <h2>⑦ 高星站前置固定搭配分析</h2>
     <div class="sub" id="sub4">扫描全部历史数据，寻找“某组站点连续出现后，下一轮大概率是高星站”的固定搭配。仅列出通过显著性检验的搭配，文字呈现；前置窗口明细在本地保留 7 天供复核。</div>
     <div id="concl4"></div>
   </section>
 
   <section>
-    <h2>⑦ 每天固定时刻的高星站倾向</h2>
+    <h2>⑧ 每天固定时刻的高星站倾向</h2>
     <div class="sub" id="sub5">把每天 1440 轮按北京时间对齐，从精确分钟、10 分钟窗口、小时段、星期几、星期几×小时段五个维度检验高星站是否偏多。已做多重比较校正排除偶然。基于实际数据，不是预测。</div>
     <div id="concl6"></div>
     <details><summary>星期分布表（各星期几高星站出现次数）</summary><table id="t6w"><thead id="t6whead"></thead><tbody></tbody></table></details>
@@ -235,6 +241,17 @@ function render(d){
     </tbody></table></div>`;}).join('');
   $('#cards3b').innerHTML=sumCards(d.stat3b,true);
   $('#cards3c').innerHTML=sumCards(d.stat3c,false);
+  // ⑥ 长旱期另两站短期出现
+  $('#cards3d').innerHTML=d.high.map(n=>{
+    const s=(d.stat3d||{})[n];
+    if(!s)return '';
+    const baseTxt=s.base.map(b=>`${b.name} ${b.b1}%/${b.b2}%`).join(' · ');
+    const cell=(h,r)=>`${h}次<br><span class="small">${r}%</span>`;
+    const ths=s.others.map(on=>`<th class="num">${on}<br><span class="small">1-5轮</span></th><th class="num">${on}<br><span class="small">6-10轮</span></th>`).join('');
+    return `<div class="card wide"><h3>${n} 长旱时 <span class="small">任意时刻基线（1-5轮/6-10轮）：${baseTxt} · ${s.events} 个干旱期</span></h3>
+    <table><thead><tr><th>连续未出(轮)</th><th class="num">样本</th>${ths}</tr></thead><tbody>
+    ${s.rows.map(r=>`<tr><td>${r.band}</td><td class="num">${r.n}</td>${s.others.map((on,j)=>`<td class="num">${r.n1?cell(r['w1_'+j],r['r1_'+j]):'—'}</td><td class="num">${r.n2?cell(r['w2_'+j],r['r2_'+j]):'—'}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${2+2*s.others.length}" class="small">尚无达到 30 轮的干旱期样本</td></tr>`}
+    </tbody></table></div>`;}).join('');
   // ④ 固定搭配文字结论
   const k=d.stat4.conclusions;
   $('#concl4').innerHTML=(k.texts||[]).map(t=>{

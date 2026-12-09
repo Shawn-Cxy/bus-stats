@@ -264,6 +264,63 @@ def stat3c(rounds, idx):
     return out
 
 
+def stat3d(rounds, idx):
+    """某高星站连续未出现（干旱）达到一定轮数时，另外两个高星站
+    在其后 1-5 / 6-10 轮内是否出现、出现的是谁。
+    口径：每次出现后的干旱期按最终连续未出现轮数分档（10轮一档，
+    互不重叠，无样本的档不显示）；观察时点 = 干旱刚达到档位下限的那轮，
+    统计其后 1-5 / 6-10 轮内另两站各自出现的次数与比例。
+    窗口未走完的事件不计入对应窗口。历史事实统计，不是预测。"""
+    total = len(rounds)
+    out = {}
+    for name in HIGH:
+        others = [n for n in HIGH if n != name]
+        pos = idx.get(name, [])
+        # 事件: (上次出现位置p, 最终连续未出现轮数d)；末次出现后的干旱未结束不计
+        events = [(pos[k], pos[k + 1] - pos[k] - 1)
+                  for k in range(len(pos) - 1)]
+        max_d = max((d for _, d in events), default=0)
+        rows = []
+        for lo in range(30, max(max_d, 29) + 1, 10):
+            hi = lo + 10
+            evs = [p for p, d in events if lo <= d <= hi]
+            if not evs:
+                continue  # 无样本的档不显示，未来有数据自动增加
+            # 观察时点 i = p + lo：该轮结果已知且不是本站（d>=lo 保证）
+            n1 = sum(1 for p in evs if p + lo + 5 < total)
+            n2 = sum(1 for p in evs if p + lo + 10 < total)
+            row = {"band": f"{lo}-{hi}", "lo": lo, "hi": hi,
+                   "n": len(evs), "n1": n1, "n2": n2}
+            for j, on in enumerate(others):
+                op = set(idx.get(on, []))
+                h1 = h2 = 0
+                for p in evs:
+                    i = p + lo
+                    if i + 5 < total and any(t in op for t in range(i + 1, i + 6)):
+                        h1 += 1
+                    if i + 10 < total and any(t in op for t in range(i + 6, i + 11)):
+                        h2 += 1
+                row[f"w1_{j}"] = h1
+                row[f"r1_{j}"] = round(h1 / n1 * 100, 1) if n1 else 0
+                row[f"w2_{j}"] = h2
+                row[f"r2_{j}"] = round(h2 / n2 * 100, 1) if n2 else 0
+            rows.append(row)
+        # 基线：任意时刻起 1-5 / 6-10 轮内出现另两站的概率（每10轮取样）
+        base = []
+        starts = list(range(0, max(total - 10, 0), 10))
+        nb = len(starts)
+        for on in others:
+            op = set(idx.get(on, []))
+            b1 = sum(1 for i in starts if any(t in op for t in range(i + 1, i + 6)))
+            b2 = sum(1 for i in starts if any(t in op for t in range(i + 6, i + 11)))
+            base.append({"name": on,
+                         "b1": round(b1 / nb * 100, 1) if nb else 0,
+                         "b2": round(b2 / nb * 100, 1) if nb else 0})
+        out[name] = {"others": others, "rows": rows, "base": base,
+                     "events": len(events)}
+    return out
+
+
 def stat4(rounds, idx):
     """高星站出现前10轮全是普通站 → 记录窗口。明细保留7天，结论用全量。"""
     now = datetime.now(TZ)
@@ -876,6 +933,7 @@ def analyze_game(game):
         "stat3": stat3(rounds, idx),
         "stat3b": stat3b(rounds, idx),
         "stat3c": stat3c(rounds, idx),
+        "stat3d": stat3d(rounds, idx),
         "stat4": stat4(rounds, idx),
         "stat6": stat6(rounds),
     }
