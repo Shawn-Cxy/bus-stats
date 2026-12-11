@@ -126,13 +126,19 @@ details summary{cursor:pointer;font-size:13px;color:var(--accent);margin:6px 0}
   </section>
 
   <section>
-    <h2>⑦ 高星站前置固定搭配分析</h2>
+    <h2>⑦ 爆发前序特征（20 轮内出现 ≥3 次）</h2>
+    <div class="sub" id="sub7">找出各高星站“20 轮内出现 3 次及以上”的爆发段（重叠窗口合并为一段），统计爆发开始前的特点：距上次出现的间隔、前 10 轮是否全无高星站、前 10 轮最常见的普通站，并与该站全体出现时的同口径数据对照。历史事实统计，不是预测。</div>
+    <div class="grid3" id="cards7"></div>
+  </section>
+
+  <section>
+    <h2>⑧ 高星站前置固定搭配分析</h2>
     <div class="sub" id="sub4">扫描全部历史数据，寻找“某组站点连续出现后，下一轮大概率是高星站”的固定搭配。仅列出通过显著性检验的搭配，文字呈现；前置窗口明细在本地保留 7 天供复核。</div>
     <div id="concl4"></div>
   </section>
 
   <section>
-    <h2>⑧ 每天固定时刻的高星站倾向</h2>
+    <h2>⑨ 每天固定时刻的高星站倾向</h2>
     <div class="sub" id="sub5">把每天 1440 轮按北京时间对齐，从精确分钟、10 分钟窗口、小时段、星期几、星期几×小时段五个维度检验高星站是否偏多。已做多重比较校正排除偶然。基于实际数据，不是预测。</div>
     <div id="concl6"></div>
     <details><summary>星期分布表（各星期几高星站出现次数）</summary><table id="t6w"><thead id="t6whead"></thead><tbody></tbody></table></details>
@@ -252,6 +258,25 @@ function render(d){
     <table><thead><tr><th>连续未出(轮)</th><th class="num">样本</th>${ths}</tr></thead><tbody>
     ${s.rows.map(r=>`<tr><td>${r.band}</td><td class="num">${r.n}</td>${s.others.map((on,j)=>`<td class="num">${r.n1?cell(r['w1_'+j],r['r1_'+j]):'—'}</td><td class="num">${r.n2?cell(r['w2_'+j],r['r2_'+j]):'—'}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${2+2*s.others.length}" class="small">尚无达到 30 轮的干旱期样本</td></tr>`}
     </tbody></table></div>`;}).join('');
+  // ⑦ 爆发前序特征（20轮内>=3次）
+  $('#cards7').innerHTML=d.high.map(n=>{
+    const s=(d.stat7||{})[n];
+    if(!s)return '';
+    if(!s.episodes)return `<div class="card"><h3>${n}</h3><div class="small">尚无 20 轮内出现 ≥3 次的爆发段。</div></div>`;
+    const topTxt=arr=>arr.length?arr.map(t=>`${t.name}×${t.count}`).join('、'):'—';
+    const rows=[
+      ['前置间隔均值(轮)',`${s.pre_mean}`,`${s.all_mean}`],
+      ['前置≥60轮占比',`${s.pre_p60}%`,`${s.all_p60}%`],
+      ['前置≥100轮占比',`${s.pre_p100}%`,`${s.all_p100}%`],
+      ['前10轮全无高星占比',`${s.ep_pure}%`,`${s.all_pure}%`],
+    ];
+    const det=(s.detail||[]).map(x=>`<div class="rec">${esc(x.time)} · 前置${x.pre==null?'?':x.pre+'轮'} → <b>${x.count}次/跨${x.span}轮</b> · 内部间隔[${x.inner.join(',')}] · 结束后${x.post==null?'(未结束)':x.post+'轮'}</div>`).join('');
+    return `<div class="card"><h3>${n} <span class="small">爆发 ${s.episodes} 段 / 共出现 ${s.total} 次</span></h3>
+    <table><thead><tr><th>前序特征</th><th class="num">爆发前</th><th class="num">全体对照</th></tr></thead><tbody>
+    ${rows.map(r=>`<tr><td>${r[0]}</td><td class="num"><b>${r[1]}</b></td><td class="num">${r[2]}</td></tr>`).join('')}
+    <tr><td>前10轮最常见普通站</td><td class="num">${topTxt(s.ep_top)}</td><td class="num">${topTxt(s.all_top)}</td></tr>
+    </tbody></table>
+    <details><summary>最近爆发段明细（${(s.detail||[]).length} 段）</summary><div class="scroll">${det}</div></details></div>`;}).join('');
   // ④ 固定搭配文字结论
   const k=d.stat4.conclusions;
   $('#concl4').innerHTML=(k.texts||[]).map(t=>{

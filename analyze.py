@@ -321,6 +321,76 @@ def stat3d(rounds, idx):
     return out
 
 
+def stat7(rounds, idx):
+    """爆发前序特征：某高星站 20 轮内出现 >=3 次的"爆发段"，
+    其前序（前置间隔 / 段首前10轮高星密度 / 前10轮最常见普通站）
+    与该站全体出现的对照。窗口重叠的爆发合并为一段。
+    历史事实统计，不是预测。"""
+    highset = set()
+    for h in HIGH:
+        highset.update(idx.get(h, []))
+    out = {}
+    for name in HIGH:
+        pos = idx.get(name, [])
+        k = len(pos)
+        # 全体出现的对照
+        all_gaps = [b - a for a, b in zip(pos, pos[1:])]
+        all_mean = round(sum(all_gaps) / len(all_gaps), 1) if all_gaps else 0
+        all_p60 = round(sum(1 for g in all_gaps if g >= 60) / len(all_gaps) * 100, 1) if all_gaps else 0
+        all_p100 = round(sum(1 for g in all_gaps if g >= 100) / len(all_gaps) * 100, 1) if all_gaps else 0
+        pure_all = sum(1 for p in pos
+                       if not any(x in highset for x in range(max(p - 10, 0), p)))
+        # 爆发段：pos[i+2]-pos[i] <= 19（20轮内>=3次），重叠合并
+        hits = [i for i in range(k - 2) if pos[i + 2] - pos[i] <= 19]
+        eps = []
+        for i in hits:
+            if eps and i <= eps[-1][1]:
+                eps[-1] = (eps[-1][0], max(eps[-1][1], i + 2))
+            else:
+                eps.append((i, i + 2))
+        pres = [pos[a] - pos[a - 1] for a, b in eps if a > 0]
+        pre_mean = round(sum(pres) / len(pres), 1) if pres else 0
+        pre_p60 = round(sum(1 for g in pres if g >= 60) / len(pres) * 100, 1) if pres else 0
+        pre_p100 = round(sum(1 for g in pres if g >= 100) / len(pres) * 100, 1) if pres else 0
+        pure_ep = sum(1 for a, b in eps
+                      if not any(x in highset for x in range(max(pos[a] - 10, 0), pos[a])))
+
+        # 前10轮最常见普通站：爆发段首 vs 全体出现
+        def top_normals(positions):
+            cnt = Counter()
+            for p in positions:
+                for x in range(max(p - 10, 0), p):
+                    nm = rounds[x]["name"]
+                    if nm not in HIGH_SET:
+                        cnt[nm] += 1
+            return [{"name": nm, "count": c}
+                    for nm, c in cnt.most_common(3)]
+
+        ep_top = top_normals([pos[a] for a, b in eps])
+        all_top = top_normals(pos)
+        # 明细（最近12段，倒序）
+        detail = []
+        for a, b in reversed(eps[-12:]):
+            detail.append({
+                "time": rounds[pos[a]]["time"][5:16],
+                "pre": pos[a] - pos[a - 1] if a > 0 else None,
+                "count": b - a + 1,
+                "span": pos[b] - pos[a] + 1,
+                "inner": [pos[j + 1] - pos[j] for j in range(a, b)],
+                "post": pos[b + 1] - pos[b] if b + 1 < k else None,
+            })
+        out[name] = {
+            "episodes": len(eps), "total": k,
+            "all_mean": all_mean, "all_p60": all_p60, "all_p100": all_p100,
+            "all_pure": round(pure_all / k * 100, 1) if k else 0,
+            "pre_mean": pre_mean, "pre_p60": pre_p60, "pre_p100": pre_p100,
+            "pre_n": len(pres),
+            "ep_pure": round(pure_ep / len(eps) * 100, 1) if eps else 0,
+            "ep_top": ep_top, "all_top": all_top, "detail": detail,
+        }
+    return out
+
+
 def stat4(rounds, idx):
     """高星站出现前10轮全是普通站 → 记录窗口。明细保留7天，结论用全量。"""
     now = datetime.now(TZ)
@@ -934,6 +1004,7 @@ def analyze_game(game):
         "stat3b": stat3b(rounds, idx),
         "stat3c": stat3c(rounds, idx),
         "stat3d": stat3d(rounds, idx),
+        "stat7": stat7(rounds, idx),
         "stat4": stat4(rounds, idx),
         "stat6": stat6(rounds),
     }
