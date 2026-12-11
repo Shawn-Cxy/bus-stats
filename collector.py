@@ -139,6 +139,20 @@ def load_existing(data_dir):
 def save_day(data_dir, date, rows):
     os.makedirs(data_dir, exist_ok=True)
     path = os.path.join(data_dir, f"{date}.csv")
+    # 防缩水：与磁盘现有记录按 session_id 合并，已有轮次永不丢弃
+    # （并发进程持旧快照回写时，磁盘上更新的行得以保留）
+    if os.path.exists(path):
+        merged = {}
+        try:
+            with open(path, "r", encoding="utf-8", newline="") as f:
+                for row in csv.DictReader(f):
+                    if row.get("session_id"):
+                        merged[row["session_id"]] = {k: row.get(k, "")
+                                                     for k in FIELDS}
+        except Exception:  # noqa: BLE001
+            merged = {}
+        merged.update(rows)
+        rows = merged
     ordered = sorted(rows.values(), key=lambda r: r["session_id"])
     buf = io.StringIO()
     writer = csv.DictWriter(buf, fieldnames=FIELDS)
