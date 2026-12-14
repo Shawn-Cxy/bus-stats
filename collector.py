@@ -40,7 +40,7 @@ GAMES = {
     "xingqiong": {
         "url": "https://zykck.top/gongcheng/xingqiong/api/state?limit={limit}",
         "dir": os.path.join(ROOT, "data", "xingqiong"),
-        "max_limit": 500,   # 服务器硬上限，更大请求会超时
+        "max_limit": 800,   # 2026-12-14 实测 limit>500 返回800条(约13.3小时窗口)
         "records_key": "records",
     },
 }
