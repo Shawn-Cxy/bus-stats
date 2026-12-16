@@ -265,12 +265,13 @@ def stat3c(rounds, idx):
 
 
 def stat3d(rounds, idx):
-    """某高星站连续未出现（干旱）达到一定轮数时，另外两个高星站
+    """某高星站已连续未出现（干旱）刚满 T 轮时，另外两个高星站
     在其后 1-5 / 6-10 轮内是否出现、出现的是谁。
-    口径：每次出现后的干旱期按最终连续未出现轮数分档（10轮一档，
-    互不重叠，无样本的档不显示）；观察时点 = 干旱刚达到档位下限的那轮，
-    统计其后 1-5 / 6-10 轮内另两站各自出现的次数与比例。
-    窗口未走完的事件不计入对应窗口。历史事实统计，不是预测。"""
+    口径（达到即观察）：行 = 旱满 T 轮那一刻（T=30,40,...），
+    凡最终旱长 >= T 的干旱段都计入该行；同一段长旱会出现在它经历的
+    每一行（行间样本有嵌套，非互斥分档），但各行观察时点不同，
+    1-5 与 6-10 两个窗口互不重合。窗口未走完的事件不计入对应窗口。
+    历史事实统计，不是预测。"""
     total = len(rounds)
     out = {}
     for name in HIGH:
@@ -282,14 +283,13 @@ def stat3d(rounds, idx):
         max_d = max((d for _, d in events), default=0)
         rows = []
         for lo in range(30, max(max_d, 29) + 1, 10):
-            hi = lo + 10
-            evs = [p for p, d in events if lo <= d <= hi]
+            evs = [p for p, d in events if d >= lo]
             if not evs:
                 continue  # 无样本的档不显示，未来有数据自动增加
-            # 观察时点 i = p + lo：该轮结果已知且不是本站（d>=lo 保证）
+            # 观察时点 i = p + lo：旱刚满 lo 轮那一刻（d>=lo 保证该轮非本站）
             n1 = sum(1 for p in evs if p + lo + 5 < total)
             n2 = sum(1 for p in evs if p + lo + 10 < total)
-            row = {"band": f"{lo}-{hi}", "lo": lo, "hi": hi,
+            row = {"band": f"旱满{lo}轮时", "lo": lo, "hi": lo + 10,
                    "n": len(evs), "n1": n1, "n2": n2}
             for j, on in enumerate(others):
                 op = set(idx.get(on, []))
